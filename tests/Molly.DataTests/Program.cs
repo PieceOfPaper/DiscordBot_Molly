@@ -201,7 +201,10 @@ if (args.Length is 1 or 2 && args[0] == "--unpack-data-live")
             Environment.Exit(1);
         }
         Console.WriteLine("클래스: " + string.Join(", ", classCatalog.Data.Items.Select(x => x.Name)));
-        Console.WriteLine($"{resistanceCatalog.Data.AbyssName}: " + string.Join(", ", resistanceCatalog.Data.AbyssHell.Select(x => $"{x.Name} {x.RequiredResistance}/{x.Pressure}")));
+        var lineup = Molly.MagicResistance.MagicPressureLineup.At(resistanceCatalog.Data, DateTimeOffset.UtcNow);
+        Console.WriteLine("마도저항 파밍: " + string.Join(", ", lineup.Farming.Select(x => $"{x.Name} {x.RequiredResistance}/{x.Pressure}")));
+        Console.WriteLine($"마도저항 {lineup.AbyssName} 지옥: " + string.Join(", ", lineup.AbyssHell.Select(x => $"{x.Name} {x.RequiredResistance}/{x.Pressure}")));
+        Console.WriteLine("마도저항 나이트메어 드릴: " + string.Join(", ", lineup.Drill.Select(x => $"{x.Zone}층 {x.RequiredResistance}/{x.Pressure}")));
         var growth = Molly.HaeyeonCost.HaeyeonGrowth.From(resistanceCatalog.Data);
         Console.WriteLine($"해연 장비: " + string.Join(", ", resistanceCatalog.Data.HaeyeonEquipment.Select(x => $"{x.Key} {x.Value.Initial}~{x.Value.Max}")) +
                           $" → 해연 비용 계산 범위 {growth.InitialResistance}~{growth.MaxResistance}");
