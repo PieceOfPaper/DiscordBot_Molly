@@ -122,17 +122,17 @@ public class RankingCommand :  InteractionModuleBase<SocketInteractionContext>
 
                 await FollowupAsync(
                     $"🏆 [{result.ServerName}] {rankScope} {result.Rank:n0}위\n" +
-                    $"👤 {nickname}\n" +
+                    $"👤 {nickname}{GuildSuffix(result.GuildName)}\n" +
                     $"👑 점수: {totalScore:n0}점 = ⚔{combatText} + 🌱{lifeText} + 💕{charmText}",
                     ephemeral: false);
             }
             else if (className is null)
             {
-                await FollowupAsync($"🏆 [{result.ServerName}] 전체 {result.Rank:n0}위\n👤 {nickname} ({ClassLabel(result.ClassName)})\n{keywordEmoji}️ {keyword}：{result.Power:n0}", ephemeral: false);
+                await FollowupAsync($"🏆 [{result.ServerName}] 전체 {result.Rank:n0}위\n👤 {nickname} ({ClassLabel(result.ClassName)}){GuildSuffix(result.GuildName)}\n{keywordEmoji}️ {keyword}：{result.Power:n0}", ephemeral: false);
             }
             else
             {
-                await FollowupAsync($"🏆 [{result.ServerName}] {ClassLabel(className)} {result.Rank:n0}위\n👤 {nickname}\n{keywordEmoji}️ {keyword}：{result.Power:n0}", ephemeral: false);
+                await FollowupAsync($"🏆 [{result.ServerName}] {ClassLabel(className)} {result.Rank:n0}위\n👤 {nickname}{GuildSuffix(result.GuildName)}\n{keywordEmoji}️ {keyword}：{result.Power:n0}", ephemeral: false);
             }
         }
         catch (TaskCanceledException)
@@ -152,6 +152,10 @@ public class RankingCommand :  InteractionModuleBase<SocketInteractionContext>
                 "랭킹을 조회하는 중 오류가 발생했어요. 잠시 후 다시 시도해주세요.");
         }
     }
+
+    /// <summary>캐릭터 줄 끝에 붙일 길드 표기. 길드가 없으면(공식 랭킹의 "-") 아무것도 붙이지 않는다.</summary>
+    public static string GuildSuffix(string? guildName)
+        => MobiRankBrowser.NormalizeGuildName(guildName) is { } guild ? $" · 🏰 {guild}" : "";
 
     /// <summary>랭킹 클래스 이름 앞에 배틀 명령과 같은 클래스 이모지를 붙인다. 배틀 시트에 없는 클래스(견습 등)는 이름만 쓴다.</summary>
     public static string ClassLabel(string className)

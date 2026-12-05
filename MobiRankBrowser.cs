@@ -14,7 +14,8 @@ public record MobiRankResult(
     int? TotalScore = null,
     int? Combat = null,
     int? Charm = null,
-    int? Life = null
+    int? Life = null,
+    string? GuildName = null
 );
 
 public static class MobiRankBrowser
@@ -66,6 +67,15 @@ public static class MobiRankBrowser
         if (string.IsNullOrEmpty(value) || value == "전체 클래스") return null;
         valid = CLASSNAME_TO_ID.ContainsKey(value);
         return valid ? value : null;
+    }
+
+    /// <summary>
+    /// 공식 랭킹의 길드명 칸 값을 정리한다. 길드가 없는 캐릭터는 "-"로 표시되므로 빈 값과 함께 null(길드 없음)로 본다.
+    /// </summary>
+    public static string? NormalizeGuildName(string? raw)
+    {
+        var value = raw is null ? "" : Regex.Replace(raw, @"\s+", " ").Trim();
+        return value.Length == 0 || value == "-" ? null : value;
     }
 
     private static readonly BrowserTypeLaunchOptions s_BrowserTypeLaunchOpt = new()
@@ -736,6 +746,7 @@ public static class MobiRankBrowser
     private sealed record OverallRankFields(
         string? Rank,
         string? ServerName,
+        string? GuildName,
         string? ClassName,
         string? TotalScore,
         string? Combat,
@@ -775,6 +786,7 @@ public static class MobiRankBrowser
                 return JSON.stringify({
                     Rank: rank,
                     ServerName: textFor(""서버명""),
+                    GuildName: textFor(""길드명""),
                     ClassName: textFor(""클래스""),
                     TotalScore: normalize(scoreDl?.querySelector(""dt"")?.textContent),
                     Combat: normalize(scoreDl?.querySelector(""span.type_1"")?.textContent),
@@ -787,6 +799,34 @@ public static class MobiRankBrowser
         return string.IsNullOrWhiteSpace(json)
             ? null
             : JsonSerializer.Deserialize<OverallRankFields>(json);
+    }
+
+    // 대상 캐릭터 항목의 "길드명" 칸을 읽습니다. 공백이 든 길드명도 그대로 읽도록 텍스트 정규식 대신 dt 라벨로 찾습니다.
+    // html이 없으면 실제 페이지(document)를, 있으면 rankdata 직접 호출로 받은 HTML 조각을 대상으로 탐색합니다.
+    private static async Task<string?> ExtractGuildNameAsync(IPage page, string nickname, string? html = null)
+    {
+        try
+        {
+            return await page.EvaluateAsync<string?>(
+                @"args => {
+                    const normalize = value => (value || """").replace(/\s+/g, "" "").trim();
+                    const root = args.html != null
+                        ? Object.assign(document.createElement(""div""), { innerHTML: args.html })
+                        : document;
+                    const item = Array.from(root.querySelectorAll(""li.item dd[data-charactername]""))
+                        .find(node => node.getAttribute(""data-charactername"") === args.nickname)
+                        ?.closest(""li.item"");
+                    const dl = item && Array.from(item.querySelectorAll(""dl""))
+                        .find(candidate => normalize(candidate.querySelector(""dt"")?.textContent) === ""길드명"");
+                    return dl ? normalize(dl.querySelector(""dd"")?.textContent) : null;
+                }",
+                new { nickname, html });
+        }
+        catch (PlaywrightException)
+        {
+            // 길드명은 부가 정보라 읽지 못해도 랭킹 결과는 그대로 돌려줍니다.
+            return null;
+        }
     }
 
     private static async Task WaitForRankingControlsAsync(
@@ -1147,7 +1187,8 @@ public static class MobiRankBrowser
                 total,
                 combat,
                 charm,
-                life), "완료");
+                life,
+                NormalizeGuildName(overall.GuildName)), "완료");
         }
 
         var block = await ExtractRecordBlockAsync(page, nickname, keyword, html);
@@ -1172,7 +1213,9 @@ public static class MobiRankBrowser
         var serverName = serverMatch.Groups[1].Value;
         var className = classMatch.Groups[1].Value;
 
-        return (new MobiRankResult(rank, power, serverName, className), "완료");
+        // 길드명은 공식 페이지 구성이 바뀌어도 조회가 실패하지 않도록 필수 필드로 두지 않습니다.
+        var guildName = NormalizeGuildName(await ExtractGuildNameAsync(page, nickname, html));
+        return (new MobiRankResult(rank, power, serverName, className, GuildName: guildName), "완료");
     }
 
 

@@ -852,6 +852,17 @@ Check(MobiRankBrowser.NormalizeClassName(null, out var rankAllValid) is null && 
     && MobiRankBrowser.NormalizeClassName("없는클래스", out var rankUnknownValid) is null && !rankUnknownValid
     && !MobiRankBrowser.ClassNames.Contains("전체 클래스"),
     "랭킹 클래스 옵션은 공식 랭킹 클래스 이름만 받고 비우면 전체로 조회한다");
+Check(MobiRankBrowser.NormalizeGuildName("Tempest") == "Tempest"
+    && MobiRankBrowser.NormalizeGuildName("  노는게 제일좋아\n ") == "노는게 제일좋아"
+    && MobiRankBrowser.NormalizeGuildName("-") is null
+    && MobiRankBrowser.NormalizeGuildName(" - ") is null
+    && MobiRankBrowser.NormalizeGuildName("") is null
+    && MobiRankBrowser.NormalizeGuildName(null) is null,
+    "랭킹 길드명은 공백을 정리하고, 길드 없음(\"-\")과 빈 값은 null로 본다");
+Check(DiscordBot_Molly.Commands.RankingCommand.GuildSuffix("Tempest") == " · 🏰 Tempest"
+    && DiscordBot_Molly.Commands.RankingCommand.GuildSuffix("-") == ""
+    && DiscordBot_Molly.Commands.RankingCommand.GuildSuffix(null) == "",
+    "랭킹 결과는 길드가 있을 때만 캐릭터 줄 끝에 길드명을 붙인다");
 Check(DiscordBot_Molly.Commands.RankClassAutocomplete.Suggest("").Count() == 25
     && DiscordBot_Molly.Commands.RankClassAutocomplete.Suggest("견습").Count() == 6
     && DiscordBot_Molly.Commands.RankClassAutocomplete.Suggest("술사").All(x => x.Contains("술사")),
