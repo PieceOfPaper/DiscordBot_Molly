@@ -1,7 +1,7 @@
 using Molly.Crafting;
 using Molly.Market;
 
-namespace Molly.HaeyeonMarket;
+namespace Molly.HokhanMarket;
 
 // Craft: 재료를 사서 제작하는 쪽이 저렴(완제품 구매가 > 재료 총합). Buy: 완제품을 바로 사는 쪽이 저렴.
 public enum CraftAdvantage { Craft, Buy }
@@ -23,7 +23,7 @@ public sealed record CraftSwitchAlert(string ProductName, CraftAdvantage Advanta
     public decimal PremiumRate => (decimal)(ProductPrice - MaterialCost) / MaterialCost;
 }
 
-public sealed record HaeyeonEvaluation(
+public sealed record HokhanEvaluation(
     IReadOnlyList<PriceChangeAlert> PriceAlerts,
     IReadOnlyList<CraftSwitchAlert> CraftAlerts,
     IReadOnlyDictionary<string, ItemPriceState> PriceStates,
@@ -37,18 +37,18 @@ public sealed record HaeyeonEvaluation(
     public bool HasAlerts => PriceAlerts.Count > 0 || CraftAlerts.Count > 0 || TrendAlerts.Count > 0;
 }
 
-public sealed record HaeyeonPriceEvaluation(
+public sealed record HokhanPriceEvaluation(
     IReadOnlyList<PriceChangeAlert> Alerts,
     IReadOnlyDictionary<string, ItemPriceState> States,
     IReadOnlyList<string> MissingNames,
     IReadOnlyList<string> UnreliableNames);
 
-public sealed record HaeyeonCraftEvaluation(IReadOnlyList<CraftSwitchAlert> Alerts, IReadOnlyDictionary<string, CraftState> States);
+public sealed record HokhanCraftEvaluation(IReadOnlyList<CraftSwitchAlert> Alerts, IReadOnlyDictionary<string, CraftState> States);
 
 /// <summary>
 /// 시세 판정. Discord·DB와 분리된 순수 로직이며, 새 상태(과거시세·유불리)를 돌려주면 호출자가 알림 뒤 저장합니다.
 /// </summary>
-public static class HaeyeonMarketEvaluator
+public static class HokhanMarketEvaluator
 {
     // 추적 대상: 제작 아이템과, 무가치 재료를 뺀 제작 재료. 값은 제작 아이템 여부입니다.
     public static IReadOnlyDictionary<string, bool> TrackedNames(IEnumerable<CraftingRecipe> recipes)
@@ -57,38 +57,38 @@ public static class HaeyeonMarketEvaluator
         var list = recipes.ToArray();
         foreach (var recipe in list) tracked[recipe.Name] = true;
         foreach (var ingredient in list.SelectMany(x => x.Ingredients))
-            if (!HaeyeonMarketRules.WorthlessMaterials.Contains(ingredient.Name))
+            if (!HokhanMarketRules.WorthlessMaterials.Contains(ingredient.Name))
                 tracked.TryAdd(ingredient.Name, false);
         return tracked;
     }
 
     // 판정에 쓸 수 있는 시세인지. 매진·매물 부족이면 최저가를 믿기 어렵습니다.
     public static bool IsReliable(MarketPrice price) =>
-        !price.IsSoldOut && price.MinPrice > 0 && price.TotalCount >= HaeyeonMarketRules.MinListingCount;
+        !price.IsSoldOut && price.MinPrice > 0 && price.TotalCount >= HokhanMarketRules.MinListingCount;
 
     /// <summary>시세 변동과 유불리를 함께 판정합니다. 서버별 과거시세·기준 비율로 시세 변동만 따로 보려면 EvaluatePrices를 씁니다.</summary>
-    public static HaeyeonEvaluation Evaluate(
+    public static HokhanEvaluation Evaluate(
         IReadOnlyList<CraftingRecipe> recipes,
         IReadOnlyDictionary<string, MarketPrice> prices,
         IReadOnlyDictionary<string, ItemPriceState> previousPrices,
         IReadOnlyDictionary<string, CraftState> previousCrafts,
         DateTimeOffset nowUtc,
-        HaeyeonThresholds? thresholds = null)
+        HokhanThresholds? thresholds = null)
     {
-        var priceResult = EvaluatePrices(recipes, prices, previousPrices, thresholds ?? HaeyeonThresholds.Default, nowUtc);
+        var priceResult = EvaluatePrices(recipes, prices, previousPrices, thresholds ?? HokhanThresholds.Default, nowUtc);
         var craftResult = EvaluateCrafts(recipes, prices, previousCrafts, nowUtc);
-        return new HaeyeonEvaluation(priceResult.Alerts, craftResult.Alerts, priceResult.States, craftResult.States, priceResult.MissingNames, priceResult.UnreliableNames);
+        return new HokhanEvaluation(priceResult.Alerts, craftResult.Alerts, priceResult.States, craftResult.States, priceResult.MissingNames, priceResult.UnreliableNames);
     }
 
     /// <summary>
     /// 한 서버의 과거시세와 기준 비율로 시세 변동을 판정합니다. 과거시세가 없는 아이템은 lastPrices(직전 수집 시세)가 믿을 만하면
     /// 그 값을, 아니면 현재시세를 과거시세로 두고 알리지 않습니다.
     /// </summary>
-    public static HaeyeonPriceEvaluation EvaluatePrices(
+    public static HokhanPriceEvaluation EvaluatePrices(
         IReadOnlyList<CraftingRecipe> recipes,
         IReadOnlyDictionary<string, MarketPrice> prices,
         IReadOnlyDictionary<string, ItemPriceState> previousPrices,
-        HaeyeonThresholds thresholds,
+        HokhanThresholds thresholds,
         DateTimeOffset nowUtc,
         IReadOnlyDictionary<string, MarketPrice>? lastPrices = null)
     {
@@ -128,11 +128,11 @@ public static class HaeyeonMarketEvaluator
             }
         }
 
-        return new HaeyeonPriceEvaluation(priceAlerts, priceStates, missing, unreliable);
+        return new HokhanPriceEvaluation(priceAlerts, priceStates, missing, unreliable);
     }
 
     /// <summary>제작·구매 유불리 판정. 기준 비율과 무관해 모든 서버가 같은 상태를 씁니다.</summary>
-    public static HaeyeonCraftEvaluation EvaluateCrafts(
+    public static HokhanCraftEvaluation EvaluateCrafts(
         IReadOnlyList<CraftingRecipe> recipes,
         IReadOnlyDictionary<string, MarketPrice> prices,
         IReadOnlyDictionary<string, CraftState> previousCrafts,
@@ -148,7 +148,7 @@ public static class HaeyeonMarketEvaluator
             var complete = true;
             foreach (var ingredient in recipe.Ingredients)
             {
-                if (HaeyeonMarketRules.WorthlessMaterials.Contains(ingredient.Name)) continue;
+                if (HokhanMarketRules.WorthlessMaterials.Contains(ingredient.Name)) continue;
                 if (!TryGetReliablePrice(prices, ingredient.Name, out var ingredientPrice)) { complete = false; break; }
                 materialCost += ingredientPrice * ingredient.Quantity;
             }
@@ -173,15 +173,15 @@ public static class HaeyeonMarketEvaluator
             }
         }
 
-        return new HaeyeonCraftEvaluation(craftAlerts, craftStates);
+        return new HokhanCraftEvaluation(craftAlerts, craftStates);
     }
 
     // 여유 폭 안이면 null(판정 보류, 이전 상태 유지).
     public static CraftAdvantage? Decide(long productPrice, long materialCost)
     {
         var ratio = (decimal)productPrice / materialCost;
-        if (ratio >= 1 + HaeyeonMarketRules.CraftSwitchMargin) return CraftAdvantage.Craft;
-        if (ratio <= 1 - HaeyeonMarketRules.CraftSwitchMargin) return CraftAdvantage.Buy;
+        if (ratio >= 1 + HokhanMarketRules.CraftSwitchMargin) return CraftAdvantage.Craft;
+        if (ratio <= 1 - HokhanMarketRules.CraftSwitchMargin) return CraftAdvantage.Buy;
         return null;
     }
 

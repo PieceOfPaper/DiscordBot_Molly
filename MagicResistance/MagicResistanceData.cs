@@ -9,11 +9,17 @@ public enum ArcaneEquipmentPart { Weapon, Armor, Necklace, Ring }
 /// <summary>장비 하나의 마도저항 범위. Initial은 최초 수치, Max는 감정·성능주입으로 오를 수 있는 최대 수치다.</summary>
 public sealed record EquipmentResistanceRange(int Initial, int Max);
 
-/// <summary>어비스 시즌 하나의 난이도 기준값(AbyssDungeon). Order는 AbyssDungeonDifficulty.Raw, HellStep이 0이면 지옥이 아닌 난이도다.</summary>
-public sealed record AbyssStage(int Season, string Difficulty, string Name, int Order, int HellStep, int RequiredResistance, int Pressure);
+/// <summary>
+/// 어비스 하나의 난이도 기준값(AbyssDungeon). Season은 데이터 시즌(Abyss_Season_N), SeasonNumber는 던전 그룹의 공식 시즌 번호
+/// (AbyssDungeonGroup.SeasonNumber, 없으면 0)다. Order는 AbyssDungeonDifficulty.Raw, HellStep이 0이면 지옥이 아닌 난이도다.
+/// </summary>
+public sealed record AbyssStage(int Season, int SeasonNumber, string Difficulty, string Name, int Order, int HellStep, int RequiredResistance, int Pressure);
 
-/// <summary>어비스 일정 한 회차(AbyssDungeonSchedule). Difficulties는 그 회차에 열린 난이도 Id(던전 그룹 합집합)다.</summary>
-public sealed record AbyssSchedule(DateTimeOffset Start, DateTimeOffset End, int Season, IReadOnlyList<string> Difficulties);
+/// <summary>어비스 일정 한 회차에 열린 시즌 번호별 난이도 하나.</summary>
+public sealed record AbyssOpen(int SeasonNumber, string Difficulty);
+
+/// <summary>어비스 일정 한 회차(AbyssDungeonSchedule). Open은 그 회차에 열린 시즌 번호별 난이도(던전 그룹 합집합)다.</summary>
+public sealed record AbyssSchedule(DateTimeOffset Start, DateTimeOffset End, int Season, IReadOnlyList<AbyssOpen> Open);
 
 /// <summary>레이드 한 난이도의 기준값(Raid). 파티·솔로 행은 하나로 합친다(값이 다르면 파티 행).</summary>
 public sealed record RaidStage(string Group, string GroupName, string Difficulty, string DifficultyName, int RequiredResistance, int Pressure);
@@ -40,7 +46,7 @@ public sealed record DrillSeason(string Season, DateTimeOffset Start, DateTimeOf
 /// <param name="RaidSchedules">레이드 일정.</param>
 /// <param name="DrillStages">마도 압력이 있는 나이트메어 드릴 층 기준값(시즌별).</param>
 /// <param name="DrillSeasons">나이트메어 드릴 시즌 기간.</param>
-/// <param name="HaeyeonEquipment">해연 장비 부위별 마도저항 범위.</param>
+/// <param name="HokhanEquipment">혹한 장비 부위별 마도저항 범위.</param>
 public sealed record MagicResistanceData(
     IReadOnlyList<AbyssStage> AbyssStages,
     IReadOnlyList<AbyssSchedule> AbyssSchedules,
@@ -48,12 +54,8 @@ public sealed record MagicResistanceData(
     IReadOnlyList<RaidSchedule> RaidSchedules,
     IReadOnlyList<DrillStage> DrillStages,
     IReadOnlyList<DrillSeason> DrillSeasons,
-    IReadOnlyDictionary<ArcaneEquipmentPart, EquipmentResistanceRange> HaeyeonEquipment)
+    IReadOnlyDictionary<ArcaneEquipmentPart, EquipmentResistanceRange> HokhanEquipment)
 {
-    /// <summary>어비스 시즌의 표시 이름. 게임 데이터에 시즌 이름이 없어 알려진 시즌만 이름을 붙인다.</summary>
-    public static string AbyssName(int season) => season switch
-    {
-        3 => "룬다 어비스",
-        _ => $"어비스 시즌 {season}",
-    };
+    /// <summary>어비스의 표시 이름. 공식 시즌 번호(AbyssDungeonGroup.SeasonNumber)로 '시즌2 어비스'처럼 부르고, 번호가 없으면 '어비스'다.</summary>
+    public static string AbyssName(int seasonNumber) => seasonNumber > 0 ? $"시즌{seasonNumber} 어비스" : "어비스";
 }

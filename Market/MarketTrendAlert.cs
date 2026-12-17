@@ -129,7 +129,7 @@ public static class MarketTrendAlertEvaluator
 }
 
 /// <summary>
-/// 추세 알림 확인 상태 표(market_trend_alert_state). 해연·상자·패키지 저장소가 monitor 값으로 나눠 쓰며,
+/// 추세 알림 확인 상태 표(market_trend_alert_state). 혹한·상자·패키지 저장소가 monitor 값으로 나눠 쓰며,
 /// 각 저장소의 회차 저장 트랜잭션 안에서 호출해 마지막 시세와 상태가 어긋나지 않게 합니다.
 /// </summary>
 public static class MarketTrendAlertTable

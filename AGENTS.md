@@ -46,12 +46,12 @@
 - World/: 게임 데이터 저장소의 빠른 이동·채널·GameSpace·NPC 시트와 월드 NPC 배치 파일로 열린 지역(마을·사냥터)과 배치된 NPC 목록을 만드는 데이터셋(UnpackWorldDataset), NPC 프로필 이미지를 blob SHA로 비교해 바뀐 것만 받는 캐시(NpcPortraitCache). `/자음퀴즈` NPC·지역 종목과 `/이미지퀴즈` NPC 종목이 쓴다. 기획은 `docs/image-quiz.md`.
 - Messages/: 게임 데이터 저장소 문자열 테이블(`Patch/StringTables/compiled.strings.json`)의 `EasterEgg` 그룹 `GlassBottleLetter_번호` 문구로 `/병속에든쪽지` 목록을 만드는 데이터셋(UnpackMessageBottleDataset).
 - MobiLife/: 모비라이프 OpenAPI 클라이언트·출처 표기. Market/: 거래소 시세 도메인 인터페이스.
-- Crafting/: 게임 데이터 저장소의 CraftingRecipe 등으로 만드는 공용 제작 레시피 데이터셋(UnpackCraftingDataset, 여러 기능에서 재사용). 분류·장비 부위·방어구 재질(중갑·경갑·천옷)을 담는다. HaeyeonMarket/: /해연시세알림 판정·저장·정각 수집.
-- HaeyeonCost/: /해연비용계산의 계산 가정·부위 매핑(HaeyeonCostRules)과 게임 데이터 장비 범위로 만든 성장 규칙(HaeyeonGrowth), 해연 시세 캐시 평균 단가(HaeyeonCostPricing), 그룹 배낭 DP(HaeyeonCostPlanner). 부위 그룹은 제작 레시피의 장비 부위로 정한다. 모비라이프 API를 호출하지 않고 해연 정각 수집 캐시만 읽는다. 기획은 `docs/haeyeon-cost.md`.
+- Crafting/: 게임 데이터 저장소의 CraftingRecipe 등으로 만드는 공용 제작 레시피 데이터셋(UnpackCraftingDataset, 여러 기능에서 재사용). 분류·장비 부위·방어구 재질(중갑·경갑·천옷)을 담는다. HokhanMarket/: /혹한시세알림 판정·저장·정각 수집.
+- HokhanCost/: /혹한비용계산의 계산 가정·부위 매핑(HokhanCostRules)과 게임 데이터 장비 범위로 만든 성장 규칙(HokhanGrowth), 혹한 시세 캐시 평균 단가(HokhanCostPricing), 그룹 배낭 DP(HokhanCostPlanner). 부위 그룹은 제작 레시피의 장비 부위로 정한다. 모비라이프 API를 호출하지 않고 혹한 정각 수집 캐시만 읽는다. 기획은 `docs/hokhan-cost.md`.
 - KeywordMarket/: 검색어로 찾은 거래소 아이템 전체를 추적하는 /상자시세알림·/패키지시세알림(시세 변동·신규·사라짐) 판정·저장·정각 수집. 정각 일정은 Market/MarketSchedule 공용.
 - Currency/: 서버별 놀이 재화 `마물 퇴치 증표`의 잔액·원장 저장소(MollyTokenStore), `증표규칙` 시트(TokenRuleCatalog), 표기·이모지(MollyToken). 증표를 주고받는 기능은 이 저장소만 쓴다.
 - Attendance/: 서버별 출석부(/출석부등록·/출석부해제) 저장·출석일 계산(오전 6시 KST 고정)·메시지 갱신·매일 초기화. 출석 기록과 증표 지급은 한 트랜잭션.
-- MagicResistance/: 게임 데이터 저장소의 AbyssDungeon·Raid·BreakthroughDungeon(나이트메어 드릴)과 각 일정 시트, Equipment·EquipmentArcaneResistance 등으로 콘텐츠별 필요 마도저항·마도 압력·열리는 일정과 해연 장비 부위별 마도저항 범위를 만드는 데이터셋(UnpackMagicResistanceDataset, `/마도저항확인`·`/해연비용계산` 공유), 조회 시각에 열린 파밍(어비스 지옥 밖 최고·레이드별 최고 난이도)·도전(어비스 지옥·드릴 21층 이상) 목록(MagicPressureLineup), 피해 증감 추정식(MagicResistanceCalculator). 기준·출처는 `docs/magic-resistance.md`.
+- MagicResistance/: 게임 데이터 저장소의 AbyssDungeon·Raid·BreakthroughDungeon(나이트메어 드릴)과 각 일정 시트, Equipment·EquipmentArcaneResistance 등으로 콘텐츠별 필요 마도저항·마도 압력·열리는 일정과 혹한 장비 부위별 마도저항 범위를 만드는 데이터셋(UnpackMagicResistanceDataset, `/마도저항확인`·`/혹한비용계산` 공유), 조회 시각에 열린 파밍(어비스 지옥 밖 최고·레이드별 최고 난이도)·도전(어비스 지옥·드릴 21층 이상) 목록(MagicPressureLineup), 피해 증감 추정식(MagicResistanceCalculator). 기준·출처는 `docs/magic-resistance.md`.
 - RuneEnhance/: 게임 데이터 저장소의 Rune·RuneEnhanceCost·Consumable로 시즌 2 ★10 전설·신화 부위별 각인 강화 비용표를 만드는 데이터셋(UnpackRuneEnhanceDataset), 강화 포인트 규칙·입력 검증(RuneEnhanceRules), 정수 포인트 상태 기댓값 계산 엔진(RuneEnhanceCalculator). `/룬강화비용`이 쓰며 표시는 Commands/RuneEnhanceCostCommand. 규칙 근거·실측은 `docs/rune-enhance-cost.md`.
 - Prediction/: `/배틀` 승부 예측(BattlePredictionStore) 베팅·마감·정산·재시작 무효 처리와 공동 배당 계산. 증표는 정산할 때만 차감·배당한다.
 - Status/: `/몰리상태`의 수집 작업별 상태·서버별 전송 상태 저장(MollyStatusStore), 실행 시작 시각·진행 중 작업과 기록 창구(MollyStatusTracker), 수집 상태 판정(CollectionStatusJudge)·응답 문구(MollyStatusReport)·상태 수집(MollyStatusService). 각 작업은 성공·실패 지점에서 트래커에 기록하고, 조회는 외부 API를 호출하지 않는다. 기획은 `docs/molly-status.md`.

@@ -2,11 +2,11 @@ using Discord;
 using Discord.WebSocket;
 using Molly.Status;
 
-namespace Molly.HaeyeonMarket;
+namespace Molly.HokhanMarket;
 
-public sealed class DiscordHaeyeonAlertSender(DiscordSocketClient client) : IHaeyeonAlertSender
+public sealed class DiscordHokhanAlertSender(DiscordSocketClient client) : IHokhanAlertSender
 {
-    public async Task SendAsync(HaeyeonMonitorChannel channel, IReadOnlyList<Embed> embeds, CancellationToken ct)
+    public async Task SendAsync(HokhanMonitorChannel channel, IReadOnlyList<Embed> embeds, CancellationToken ct)
     {
         var found = await client.GetChannelAsync(channel.ChannelId, new RequestOptions { CancelToken = ct }).ConfigureAwait(false);
         if (found is not IMessageChannel messageChannel)

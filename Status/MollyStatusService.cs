@@ -1,4 +1,4 @@
-using Molly.HaeyeonMarket;
+using Molly.HokhanMarket;
 using Molly.KeywordMarket;
 using Molly.MobiLife;
 using Molly.OfficialNews;
@@ -15,7 +15,7 @@ public sealed class MollyStatusService(
     MobiEventService events,
     EventExpireAlertSettingStore eventSettings,
     MobiLifeApiClient mobiLife,
-    HaeyeonMarketMonitor haeyeon,
+    HokhanMarketMonitor hokhan,
     KeywordMarketMonitor box,
     KeywordMarketMonitor package,
     Func<DateTimeOffset>? utcNow = null,
@@ -39,7 +39,7 @@ public sealed class MollyStatusService(
         foreach (var board in NewsBoards.Subscribable)
             alerts.Add(await SafeAlertAsync(board.Name, () => NewsAlertAsync(guildId, board, checkChannel, ct)).ConfigureAwait(false));
         alerts.Add(await SafeAlertAsync("이벤트 마감", () => EventExpireAlertAsync(guildId, checkChannel, ct)).ConfigureAwait(false));
-        alerts.Add(await SafeAlertAsync("해연 시세", () => HaeyeonAlertAsync(guildId, checkChannel, ct)).ConfigureAwait(false));
+        alerts.Add(await SafeAlertAsync("혹한 시세", () => HokhanAlertAsync(guildId, checkChannel, ct)).ConfigureAwait(false));
         alerts.Add(await SafeAlertAsync($"{box.Definition.DisplayName} 시세", () => KeywordAlertAsync(box, guildId, checkChannel, ct)).ConfigureAwait(false));
         alerts.Add(await SafeAlertAsync($"{package.Definition.DisplayName} 시세", () => KeywordAlertAsync(package, guildId, checkChannel, ct)).ConfigureAwait(false));
         bool Uses(string alertName) => alerts.Any(x => x.Name == alertName && x.Registered);
@@ -51,8 +51,8 @@ public sealed class MollyStatusService(
                 () => NewsInputAsync(board, ct)).ConfigureAwait(false));
         collections.Add(await SafeCollectionAsync(NewsSection, "이벤트 마감용 목록", Uses("이벤트 마감"), StatusJobs.EventListSchedule, now,
             () => EventListInputAsync(ct)).ConfigureAwait(false));
-        collections.Add(await SafeCollectionAsync(MarketSection, "해연", Uses("해연 시세"), StatusJobs.MarketHourlySchedule, now,
-            () => MarketInputAsync(StatusJobs.HaeyeonMonitorId, haeyeon.Store.GetLatestCollectedAtAsync, ct)).ConfigureAwait(false));
+        collections.Add(await SafeCollectionAsync(MarketSection, "혹한", Uses("혹한 시세"), StatusJobs.MarketHourlySchedule, now,
+            () => MarketInputAsync(StatusJobs.HokhanMonitorId, hokhan.Store.GetLatestCollectedAtAsync, ct)).ConfigureAwait(false));
         foreach (var monitor in new[] { box, package })
             collections.Add(await SafeCollectionAsync(MarketSection, monitor.Definition.DisplayName, Uses($"{monitor.Definition.DisplayName} 시세"),
                 StatusJobs.MarketHourlySchedule, now, () => MarketInputAsync(monitor.Definition.Id, monitor.Store.GetLatestCollectedAtAsync, ct)).ConfigureAwait(false));
@@ -149,15 +149,15 @@ public sealed class MollyStatusService(
             await DeliveryAsync(guildId, StatusAlerts.EventExpire, setting.ChannelId, null, ct).ConfigureAwait(false));
     }
 
-    private async Task<AlertEntry> HaeyeonAlertAsync(ulong guildId, Func<ulong, bool, Task<ChannelCheck>> checkChannel, CancellationToken ct)
+    private async Task<AlertEntry> HokhanAlertAsync(ulong guildId, Func<ulong, bool, Task<ChannelCheck>> checkChannel, CancellationToken ct)
     {
-        const string name = "해연 시세";
-        var channel = await haeyeon.Store.GetChannelAsync(guildId, ct).ConfigureAwait(false);
+        const string name = "혹한 시세";
+        var channel = await hokhan.Store.GetChannelAsync(guildId, ct).ConfigureAwait(false);
         if (channel is null) return new AlertEntry(name, null, null, ChannelCheck.NotRegistered, null);
         var thresholds = channel.Thresholds;
         return new AlertEntry(name, channel.ChannelId, $"장비 {Percent(thresholds.Product)} / 재료 {Percent(thresholds.Material)}",
             await SafeCheckAsync(checkChannel, channel.ChannelId, false).ConfigureAwait(false),
-            await DeliveryAsync(guildId, StatusAlerts.Market(StatusJobs.HaeyeonMonitorId), channel.ChannelId, channel.RegisteredAtUtc, ct).ConfigureAwait(false));
+            await DeliveryAsync(guildId, StatusAlerts.Market(StatusJobs.HokhanMonitorId), channel.ChannelId, channel.RegisteredAtUtc, ct).ConfigureAwait(false));
     }
 
     private async Task<AlertEntry> KeywordAlertAsync(KeywordMarketMonitor monitor, ulong guildId, Func<ulong, bool, Task<ChannelCheck>> checkChannel, CancellationToken ct)

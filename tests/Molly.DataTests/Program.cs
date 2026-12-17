@@ -9,7 +9,7 @@ using Molly.Lottery;
 using Molly.Battle;
 using Molly.MobiLife;
 using Molly.Crafting;
-using Molly.HaeyeonMarket;
+using Molly.HokhanMarket;
 using Molly.KeywordMarket;
 using Molly.Market;
 using Microsoft.Extensions.Configuration;
@@ -73,14 +73,14 @@ if (args.SequenceEqual(new[] { "--unpack-live" }))
     Console.WriteLine($"커밋 {head.Value}, 앱 {version.Value!.AppVersion}, 빌드 {version.Value.BuildBranch}, 패치 {version.Value.PatchDisplay}, 생성 {version.Value.GeneratedAt:O}");
     return;
 }
-if (args.SequenceEqual(new[] { "--haeyeon-live" }))
+if (args.SequenceEqual(new[] { "--hokhan-live" }))
 {
-    // 게임 데이터 저장소의 제작 레시피(커밋 1회 + version·시트 5개)와 모비라이프 시세(검색어 5개, 요청 5회)로 해연 판정만 출력합니다.
+    // 게임 데이터 저장소의 제작 레시피(커밋 1회 + version·시트 5개)와 모비라이프 시세(검색어 5개, 요청 5회)로 혹한 판정만 출력합니다.
     // DB 저장·Discord 전송 없음, CI 미사용.
     var config = new ConfigurationBuilder().AddUserSecrets(typeof(MobiLifeApiClient).Assembly).AddEnvironmentVariables().Build();
     using var mobiLife = new MobiLifeApiClient(MobiLifeOptions.FromConfiguration(config));
     using var unpack = new Molly.Unpack.UnpackRepoClient(Molly.Unpack.UnpackRepoOptions.FromConfiguration(config));
-    var liveDir = Path.Combine(Path.GetTempPath(), "molly-haeyeon-live-" + Guid.NewGuid().ToString("N"));
+    var liveDir = Path.Combine(Path.GetTempPath(), "molly-hokhan-live-" + Guid.NewGuid().ToString("N"));
     CraftingTable crafting;
     try
     {
@@ -90,23 +90,23 @@ if (args.SequenceEqual(new[] { "--haeyeon-live" }))
         crafting = craftingCatalog.Data;
     }
     finally { if (Directory.Exists(liveDir)) Directory.Delete(liveDir, recursive: true); }
-    var recipes = HaeyeonMarketRules.SelectRecipes(crafting);
-    var tracked = HaeyeonMarketEvaluator.TrackedNames(recipes);
+    var recipes = HokhanMarketRules.SelectRecipes(crafting);
+    var tracked = HokhanMarketEvaluator.TrackedNames(recipes);
     var source = new MobiLifeMarketPriceSource(mobiLife);
     var prices = new Dictionary<string, MarketPrice>(StringComparer.Ordinal);
-    foreach (var keyword in HaeyeonMarketRules.SearchKeywords)
+    foreach (var keyword in HokhanMarketRules.SearchKeywords)
     {
         var search = await source.SearchAsync(keyword, null, default);
         if (!search.IsSuccess) { Console.WriteLine($"'{keyword}' 조회 실패: {search.FailureMessage}"); Environment.Exit(1); }
         foreach (var price in search.Prices!) if (tracked.ContainsKey(price.Name)) prices.TryAdd(price.Name, price);
     }
-    var evaluation = HaeyeonMarketEvaluator.Evaluate(recipes, prices, new Dictionary<string, ItemPriceState>(), new Dictionary<string, CraftState>(), DateTimeOffset.UtcNow);
-    Console.WriteLine($"해연 레시피 {recipes.Count}개, 추적 {tracked.Count}개, 시세 매칭 {prices.Count}개");
+    var evaluation = HokhanMarketEvaluator.Evaluate(recipes, prices, new Dictionary<string, ItemPriceState>(), new Dictionary<string, CraftState>(), DateTimeOffset.UtcNow);
+    Console.WriteLine($"혹한 레시피 {recipes.Count}개, 추적 {tracked.Count}개, 시세 매칭 {prices.Count}개");
     Console.WriteLine($"누락: {string.Join(", ", evaluation.MissingNames)} / 판정 제외(매물 부족·매진): {string.Join(", ", evaluation.UnreliableNames)}");
-    foreach (var view in Enum.GetValues<HaeyeonPriceView>())
+    foreach (var view in Enum.GetValues<HokhanPriceView>())
     {
-        var lines = HaeyeonMarketReport.BuildLines(view, recipes, prices);
-        Console.WriteLine($"== {HaeyeonMarketReport.Title(view)} ({lines.Count}개, Embed {HaeyeonMarketMessages.BuildEmbeds("t", lines, source.Attribution, DateTimeOffset.UtcNow).Count}개)");
+        var lines = HokhanMarketReport.BuildLines(view, recipes, prices);
+        Console.WriteLine($"== {HokhanMarketReport.Title(view)} ({lines.Count}개, Embed {HokhanMarketMessages.BuildEmbeds("t", lines, source.Attribution, DateTimeOffset.UtcNow).Count}개)");
         foreach (var line in lines) Console.WriteLine(line);
     }
     return;
@@ -201,13 +201,20 @@ if (args.Length is 1 or 2 && args[0] == "--unpack-data-live")
             Environment.Exit(1);
         }
         Console.WriteLine("클래스: " + string.Join(", ", classCatalog.Data.Items.Select(x => x.Name)));
-        var lineup = Molly.MagicResistance.MagicPressureLineup.At(resistanceCatalog.Data, DateTimeOffset.UtcNow);
-        Console.WriteLine("마도저항 파밍: " + string.Join(", ", lineup.Farming.Select(x => $"{x.Name} {x.RequiredResistance}/{x.Pressure}")));
-        Console.WriteLine($"마도저항 {lineup.AbyssName} 지옥: " + string.Join(", ", lineup.AbyssHell.Select(x => $"{x.Name} {x.RequiredResistance}/{x.Pressure}")));
-        Console.WriteLine("마도저항 나이트메어 드릴: " + string.Join(", ", lineup.Drill.Select(x => $"{x.Zone}층 {x.RequiredResistance}/{x.Pressure}")));
-        var growth = Molly.HaeyeonCost.HaeyeonGrowth.From(resistanceCatalog.Data);
-        Console.WriteLine($"해연 장비: " + string.Join(", ", resistanceCatalog.Data.HaeyeonEquipment.Select(x => $"{x.Key} {x.Value.Initial}~{x.Value.Max}")) +
-                          $" → 해연 비용 계산 범위 {growth.InitialResistance}~{growth.MaxResistance}");
+        // 지금과 시즌 3 일정이 바뀌는 시각(12/21 시즌3 어비스, 1/14 드릴 시즌, 1/18 시즌3 어비스 지옥1)을 함께 봅니다.
+        foreach (var at in new[] { DateTimeOffset.UtcNow, DateTimeOffset.Parse("2026-12-21T07:00:00+09:00"), DateTimeOffset.Parse("2027-01-18T07:00:00+09:00") })
+        {
+            var lineup = Molly.MagicResistance.MagicPressureLineup.At(resistanceCatalog.Data, at);
+            Console.WriteLine($"[{at.ToOffset(TimeSpan.FromHours(9)):yyyy-MM-dd HH:mm} KST]");
+            Console.WriteLine("마도저항 파밍: " + string.Join(", ", lineup.Farming.Select(x => $"{x.Name} {x.RequiredResistance}/{x.Pressure}")));
+            foreach (var section in lineup.AbyssHell)
+                Console.WriteLine($"마도저항 {section.AbyssName} 지옥: " + string.Join(", ", section.Stages.Select(x => $"{x.Name} {x.RequiredResistance}/{x.Pressure}")));
+            Console.WriteLine("마도저항 나이트메어 드릴: " + string.Join(", ", lineup.Drill.Select(x => $"{x.Zone}층 {x.RequiredResistance}/{x.Pressure}")));
+            Console.WriteLine("마도저항 열릴 예정: " + string.Join(", ", lineup.Upcoming.Select(x => $"{x.Content.Name} {x.Content.RequiredResistance}/{x.Content.Pressure} ({x.OpensAt.ToOffset(TimeSpan.FromHours(9)):MM-dd HH:mm})")));
+        }
+        var growth = Molly.HokhanCost.HokhanGrowth.From(resistanceCatalog.Data);
+        Console.WriteLine($"혹한 장비: " + string.Join(", ", resistanceCatalog.Data.HokhanEquipment.Select(x => $"{x.Key} {x.Value.Initial}~{x.Value.Max}")) +
+                          $" → 혹한 비용 계산 범위 {growth.InitialResistance}~{growth.MaxResistance}");
         var enhance = enhanceCatalog.Current!;
         foreach (var (part, current, target, percent) in new (string, int, int, double?)[] { ("무기", 10, 15, null), ("엠블럼", 10, 12, 42.1), ("방어구", 0, 20, null) })
         {
@@ -218,9 +225,9 @@ if (args.Length is 1 or 2 && args[0] == "--unpack-data-live")
             Console.WriteLine($"각인 강화 {part} +{current} {percent ?? 0}% → +{target} ({watch.ElapsedMilliseconds}ms): " +
                               string.Join(" | ", embed.Fields.Take(3).Select(f => $"{f.Name}: {f.Value.Replace("\n", " / ")}")));
         }
-        foreach (var recipe in HaeyeonMarketRules.SelectRecipes(craftingCatalog.Data))
+        foreach (var recipe in HokhanMarketRules.SelectRecipes(craftingCatalog.Data))
             Console.WriteLine($"{recipe.Name} | {recipe.Category} | {recipe.Slot} | {recipe.ArmorType} | " +
-                              $"{Molly.HaeyeonCost.HaeyeonCostPricing.SlotOf(recipe)} | {string.Join(", ", recipe.Ingredients.Select(x => $"{x.Name}/{x.Quantity}"))}");
+                              $"{Molly.HokhanCost.HokhanCostPricing.SlotOf(recipe)} | {string.Join(", ", recipe.Ingredients.Select(x => $"{x.Name}/{x.Quantity}"))}");
         Console.WriteLine("지역: " + string.Join(", ", worldCatalog.Data.Regions.Select(x => $"{x.Name}({x.Category})")));
         Console.WriteLine($"NPC {worldCatalog.Data.Npcs.Count}명, 받은 NPC 이미지 {portraits.Count}개");
         foreach (var npc in worldCatalog.Data.Npcs)
@@ -677,8 +684,8 @@ await MessageBottleDataTests.RunAsync();
 await LifeSkillDataTests.RunAsync();
 await ShopDataTests.RunAsync();
 await BattleGameDataTests.RunAsync();
-await HaeyeonMarketTests.RunAsync();
-await HaeyeonCostTests.RunAsync();
+await HokhanMarketTests.RunAsync();
+await HokhanCostTests.RunAsync();
 await KeywordMarketTests.RunAsync();
 MarketTrendTests.Run();
 MagicResistanceTests.Run();

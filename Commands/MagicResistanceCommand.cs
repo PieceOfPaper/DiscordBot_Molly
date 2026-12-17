@@ -13,6 +13,9 @@ public sealed class MagicResistanceCommand : InteractionModuleBase<SocketInterac
     public const string IncomingMark = "🩸";
     public const string FarmingMark = "💰";
     public const string ChallengeMark = "🔥";
+    public const string UpcomingMark = "🗓️";
+    private const int FieldValueLimit = 1024;
+    private static readonly TimeSpan s_Kst = TimeSpan.FromHours(9);
     public const string Legend = "⚔️ 주는 피해 · 🩸 받는 피해 · ⚠️ 입장 기준(필요 마도저항) 미달";
     public const string EstimateNotice = "커뮤니티 추정식 기준 · 마도저항 효과만 계산하며 다른 장비 효과·버프는 제외합니다.";
     public const string PartyNotice = "입장 기준 미달이어도 파티 콘텐츠는 파티장이 조건을 충족하면 함께 입장할 수 있어요.";
@@ -41,22 +44,26 @@ public sealed class MagicResistanceCommand : InteractionModuleBase<SocketInterac
             .WithColor(Color.Blue);
         var below = false;
 
-        void AddSection(string title, IEnumerable<MagicPressureContent> contents)
+        void AddSection(string title, IEnumerable<MagicPressureContent> contents, Func<MagicPressureContent, string?>? note = null)
         {
             var lines = new List<string>();
             foreach (var content in contents)
             {
                 var result = MagicResistanceCalculator.Evaluate(resistance, content);
                 below |= result.BelowRequirement;
-                lines.Add(Line(result));
+                lines.Add(Line(result, note?.Invoke(content)));
             }
-            if (lines.Count > 0) embed.AddField(title, string.Join('\n', lines));
+            if (lines.Count > 0) embed.AddField(title, FitField(lines));
         }
 
         AddSection($"{FarmingMark} 최고 난이도", lineup.Farming);
-        AddSection($"{ChallengeMark} {lineup.AbyssName} 지옥", lineup.AbyssHell);
+        foreach (var section in lineup.AbyssHell)
+            AddSection($"{ChallengeMark} {section.AbyssName} 지옥", section.Stages);
         if (lineup.Drill.Count > 0)
             AddSection($"{ChallengeMark} 나이트메어 드릴 {lineup.Drill[0].Zone}~{lineup.Drill[^1].Zone}층", DrillContents(lineup.Drill));
+        // 앞으로 열릴 어비스·레이드 난이도는 여는 날짜(KST)와 함께 미리 계산합니다.
+        var opens = lineup.Upcoming.ToDictionary(x => x.Content, x => x.OpensAt);
+        AddSection($"{UpcomingMark} 열릴 예정", lineup.Upcoming.Select(x => x.Content), x => opens[x].ToOffset(s_Kst).ToString("M'/'d", CultureInfo.InvariantCulture) + "부터");
 
         // 이모지 설명은 메시지 아래(꼬리말)에 둡니다.
         if (embed.Fields.Count == 0) embed.WithDescription(NoContent);
@@ -69,12 +76,26 @@ public sealed class MagicResistanceCommand : InteractionModuleBase<SocketInterac
     /// 한 줄 표기: `⚠️ **지옥4** · ⚔️ −71.3% · 🩸 +155.4%` (미달일 때만 앞에 ⚠️).
     /// 받는 피해가 0%(반올림 기준)면 `**지옥1** · ⚔️ +19.2%`처럼 받는 피해를 생략합니다.
     /// </summary>
-    public static string Line(MagicResistanceResult result)
+    public static string Line(MagicResistanceResult result, string? note = null)
     {
         var incoming = MagicResistanceCalculator.FormatPercent(result.IncomingPercent);
         return (result.BelowRequirement ? BelowRequirementMark + " " : "") +
-               $"**{result.Content.Name}** · {OutgoingMark} {MagicResistanceCalculator.FormatPercent(result.OutgoingPercent)}" +
+               $"**{result.Content.Name}**" + (note is null ? "" : $" · {note}") +
+               $" · {OutgoingMark} {MagicResistanceCalculator.FormatPercent(result.OutgoingPercent)}" +
                (incoming == "0%" ? "" : $" · {IncomingMark} {incoming}");
+    }
+
+    /// <summary>필드 값 제한(1024자)을 넘으면 넘는 줄을 빼고 `…외 N개`로 줄입니다.</summary>
+    public static string FitField(IReadOnlyList<string> lines)
+    {
+        var text = string.Join('\n', lines);
+        if (text.Length <= FieldValueLimit) return text;
+        for (var count = lines.Count - 1; count > 0; count--)
+        {
+            var cut = string.Join('\n', lines.Take(count)) + $"\n…외 {lines.Count - count}개";
+            if (cut.Length <= FieldValueLimit) return cut;
+        }
+        return $"…{lines.Count}개";
     }
 
     /// <summary>기준값이 같은 연속된 층은 `28~30층`처럼 한 줄로 묶습니다.</summary>

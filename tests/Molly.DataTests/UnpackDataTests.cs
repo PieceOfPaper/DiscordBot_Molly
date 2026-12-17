@@ -2,11 +2,11 @@ using System.Net;
 using System.Text.Json;
 using Molly.Classes;
 using Molly.Crafting;
-using Molly.HaeyeonCost;
+using Molly.HokhanCost;
 using Molly.MagicResistance;
 using Molly.Unpack;
 
-// 게임 데이터(2026-11-21 저장소 기준)와 같은 마도저항 기준값·일정. 마도저항·해연 비용 테스트가 함께 씁니다.
+// 게임 데이터(2026-11-21 저장소 기준)와 같은 마도저항 기준값·일정과 2026-12-17 혹한 장비 범위. 마도저항·혹한 비용 테스트가 함께 씁니다.
 internal static class TestMagicResistance
 {
     private static DateTimeOffset Kst(string time) => DateTimeOffset.Parse(time + "+09:00", System.Globalization.CultureInfo.InvariantCulture);
@@ -16,13 +16,13 @@ internal static class TestMagicResistance
 
     public static MagicResistanceData Data { get; } = new(
     [
-        new(3, "Hard", "어려움", 12, 0, 1_000, 1_600), new(3, "VeryHard_2", "매우 어려움2", 101, 0, 2_500, 3_000),
-        new(3, "Hell_1", "지옥1", 200, 1, 3_500, 4_400), new(3, "Hell_2", "지옥2", 201, 2, 6_000, 6_600),
-        new(3, "Hell_3", "지옥3", 202, 3, 7_200, 7_800), new(3, "Hell_4", "지옥4", 203, 4, 8_500, 9_000),
+        new(3, 2, "Hard", "어려움", 12, 0, 1_000, 1_600), new(3, 2, "VeryHard_2", "매우 어려움2", 101, 0, 2_500, 3_000),
+        new(3, 2, "Hell_1", "지옥1", 200, 1, 3_500, 4_400), new(3, 2, "Hell_2", "지옥2", 201, 2, 6_000, 6_600),
+        new(3, 2, "Hell_3", "지옥3", 202, 3, 7_200, 7_800), new(3, 2, "Hell_4", "지옥4", 203, 4, 8_500, 9_000),
     ],
     [
-        new(Kst("2026-11-16 06:00:00"), Kst("2026-11-23 06:00:00"), 3, ["Hard", "Hell_1", "Hell_2", "Hell_3", "Hell_4", "Normal", "VeryHard", "VeryHard_2"]),
-        new(Kst("2026-11-23 06:00:00"), Kst("2026-11-30 06:00:00"), 3, ["Hard", "Hell_1", "Hell_2", "Hell_3", "Hell_4", "Normal", "VeryHard", "VeryHard_2"]),
+        new(Kst("2026-11-16 06:00:00"), Kst("2026-11-23 06:00:00"), 3, Open(2, "Hard", "Hell_1", "Hell_2", "Hell_3", "Hell_4", "Normal", "VeryHard", "VeryHard_2")),
+        new(Kst("2026-11-23 06:00:00"), Kst("2026-11-30 06:00:00"), 3, Open(2, "Hard", "Hell_1", "Hell_2", "Hell_3", "Hell_4", "Normal", "VeryHard", "VeryHard_2")),
     ],
     [
         new("WindElemental", "에이렐", "VeryHard", "매우 어려움", 3_000, 3_500),
@@ -47,13 +47,15 @@ internal static class TestMagicResistance
     [new("Breakthrough_Season_03", Kst("2026-11-05 06:00:00"), Kst("2026-12-17 06:00:00"))],
     new Dictionary<ArcaneEquipmentPart, EquipmentResistanceRange>
     {
-        [ArcaneEquipmentPart.Weapon] = new(840, 1_400),
-        [ArcaneEquipmentPart.Armor] = new(420, 700),
-        [ArcaneEquipmentPart.Necklace] = new(420, 700),
-        [ArcaneEquipmentPart.Ring] = new(420, 700),
+        [ArcaneEquipmentPart.Weapon] = new(1_100, 1_820),
+        [ArcaneEquipmentPart.Armor] = new(550, 910),
+        [ArcaneEquipmentPart.Necklace] = new(550, 910),
+        [ArcaneEquipmentPart.Ring] = new(550, 910),
     });
 
-    public static HaeyeonGrowth Growth { get; } = HaeyeonGrowth.From(Data);
+    public static AbyssOpen[] Open(int part, params string[] difficulties) => difficulties.Select(x => new AbyssOpen(part, x)).ToArray();
+
+    public static HokhanGrowth Growth { get; } = HokhanGrowth.From(Data);
 }
 
 /// <summary>클래스·마도저항 데이터셋과 여러 데이터의 커밋 확인 공유.</summary>
@@ -69,9 +71,9 @@ internal static class UnpackDataTests
             """{"Id":"SwordMaster","ShowClass":true,"Order":3,"DisplayName":"검술사 ","CombatJobType":"FirstAdvanceCombatJob"}""",
             """{"Id":"Barbarian","ShowClass":false,"Order":2,"DisplayName":"바바리안","CombatJobType":"FirstAdvanceCombatJob"}"""),
         ["AbyssDungeonGroup"] = Sheet("AbyssDungeonGroup",
-            """{"Id":"SunkenRuin","Season":"Abyss_Season_01"}""",
-            """{"Id":"IllusionAnchorage","Season":"Abyss_Season_03"}""",
-            """{"Id":"CaveofMadness","Season":"Abyss_Season_03"}"""),
+            """{"Id":"SunkenRuin","Season":"Abyss_Season_01","SeasonNumber":-1}""",
+            """{"Id":"IllusionAnchorage","Season":"Abyss_Season_03","SeasonNumber":2}""",
+            """{"Id":"CaveofMadness","Season":"Abyss_Season_03","SeasonNumber":2}"""),
         ["AbyssDungeonDifficulty"] = Sheet("AbyssDungeonDifficulty",
             """{"Id":"Hard","Raw":12,"HellStep":0,"DisplayName":"어려움"}""",
             """{"Id":"VeryHard_2","Raw":101,"HellStep":0,"DisplayName":"매우 어려움2"}""",
@@ -121,19 +123,21 @@ internal static class UnpackDataTests
             """{"Id":"Breakthrough_3_29","DisplayName":"관문의 천둥걸음 골렘","BreakthroughDungeonSeason":"Breakthrough_Season_03","Zone":29,"RequiredArcaneResistance":8000,"ArcanePressure":9000}""",
             """{"Id":"Breakthrough_3_30","DisplayName":"관문의 트리울","BreakthroughDungeonSeason":"Breakthrough_Season_03","Zone":30,"RequiredArcaneResistance":8000,"ArcanePressure":9000}"""),
         ["Equipment"] = Sheet("Equipment",
-            """{"Id":"SwordAndShield_20_1","DisplayName":"잔영의 숏소드ZZ","EquipmentType":"Weapon","EquipmentArcaneResistance":"ArcaneResistance_Tier20_Weapon_1"}""",
-            """{"Id":"SwordAndShield_20_2","DisplayName":"해연의 숏소드ZZ","EquipmentType":"Weapon","EquipmentArcaneResistance":"ArcaneResistance_Tier20_Weapon_2"}""",
-            """{"Id":"Bow_20_2","DisplayName":"해연의 숏보우ZZ","EquipmentType":"Weapon","EquipmentArcaneResistance":"ArcaneResistance_Tier20_Weapon_2"}""",
-            """{"Id":"HeavyArmor_Head_20_2","DisplayName":"해연의 비늘 갑옷 투구ZZ","EquipmentType":"Hat","MaterialTypeSheetData":"HeavyArmor","EquipmentArcaneResistance":"ArcaneResistance_Tier20_Armor_2"}""",
-            """{"Id":"HeavyArmor_Foot_20_2","DisplayName":"해연의 비늘 갑옷 신발ZZ","EquipmentType":"Shoes","EquipmentArcaneResistance":"ArcaneResistance_Tier20_Armor_2"}""",
-            """{"Id":"Accessory_20_2","DisplayName":"해연의 페리도트 네크리스ZZ","EquipmentType":"Accessory","EquipmentArcaneResistance":"ArcaneResistance_Tier20_Necklace_2"}""",
-            """{"Id":"Ring_20_2","DisplayName":"해연의 페리도트 링ZZ","EquipmentType":"Ring","MaterialTypeSheetData":"Ring","EquipmentArcaneResistance":"ArcaneResistance_Tier20_Ring_2"}"""),
+            """{"Id":"SwordAndShield_20_1","DisplayName":"잔영의 숏소드ZZ","EquipmentType":"Weapon","EquipmentArcaneResistance":"ArcaneResistance_Tier21_Weapon_1"}""",
+            """{"Id":"SwordAndShield_20_2","DisplayName":"혹한의 숏소드ZZ","EquipmentType":"Weapon","EquipmentArcaneResistance":"ArcaneResistance_Tier21_Weapon_2"}""",
+            """{"Id":"Bow_20_2","DisplayName":"혹한의 숏보우ZZ","EquipmentType":"Weapon","EquipmentArcaneResistance":"ArcaneResistance_Tier21_Weapon_2"}""",
+            """{"Id":"HeavyArmor_Head_20_2","DisplayName":"혹한의 비늘 갑옷 투구ZZ","EquipmentType":"Hat","MaterialTypeSheetData":"HeavyArmor","EquipmentArcaneResistance":"ArcaneResistance_Tier21_Armor_2"}""",
+            """{"Id":"HeavyArmor_Foot_20_2","DisplayName":"혹한의 비늘 갑옷 신발ZZ","EquipmentType":"Shoes","EquipmentArcaneResistance":"ArcaneResistance_Tier21_Armor_2"}""",
+            """{"Id":"Accessory_20_2","DisplayName":"혹한의 페리도트 네크리스ZZ","EquipmentType":"Accessory","EquipmentArcaneResistance":"ArcaneResistance_Tier21_Necklace_2"}""",
+            """{"Id":"Ring_20_2","DisplayName":"혹한의 페리도트 링ZZ","EquipmentType":"Ring","MaterialTypeSheetData":"Ring","EquipmentArcaneResistance":"ArcaneResistance_Tier21_Ring_2"}""",
+            // 시즌 2의 해연 장비는 더 보지 않습니다(EquipmentArcaneResistance 행이 없어도 실패하지 않음).
+            """{"Id":"SwordAndShield_19_2","DisplayName":"해연의 숏소드ZZ","EquipmentType":"Weapon","EquipmentArcaneResistance":"ArcaneResistance_Tier20_Weapon_2"}"""),
         ["EquipmentArcaneResistance"] = Sheet("EquipmentArcaneResistance",
-            """{"Id":"ArcaneResistance_Tier20_Weapon_1","MinValue":280,"MaxValue":840}""",
-            """{"Id":"ArcaneResistance_Tier20_Weapon_2","MinValue":840,"MaxValue":1400}""",
-            """{"Id":"ArcaneResistance_Tier20_Armor_2","MinValue":420,"MaxValue":700}""",
-            """{"Id":"ArcaneResistance_Tier20_Necklace_2","MinValue":420,"MaxValue":700}""",
-            """{"Id":"ArcaneResistance_Tier20_Ring_2","MinValue":420,"MaxValue":700}"""),
+            """{"Id":"ArcaneResistance_Tier21_Weapon_1","MinValue":560,"MaxValue":1100}""",
+            """{"Id":"ArcaneResistance_Tier21_Weapon_2","MinValue":1100,"MaxValue":1820}""",
+            """{"Id":"ArcaneResistance_Tier21_Armor_2","MinValue":550,"MaxValue":910}""",
+            """{"Id":"ArcaneResistance_Tier21_Necklace_2","MinValue":550,"MaxValue":910}""",
+            """{"Id":"ArcaneResistance_Tier21_Ring_2","MinValue":550,"MaxValue":910}"""),
         ["CraftingRecipe"] = Sheet("CraftingRecipe",
             """{"Id":"SwordAndShield_20_2","DisplayType":"Show","FacilityType":"Crafting_Metalwork","EquipmentResultId":"SwordAndShield_20_2","EquipmentToolResultId":0,"ConsumableResults":[],"FakeItemIngredients":[],"FakeItemResults":[],"ConsumableIngredients":[{"Id":"BarPlatinum","Amount":5},{"Id":"Material_Abyss_Runda_02","Amount":15}]}""",
             // 레시피 아이템이 있어야 보이는 절반 재료 레시피, 같은 결과물의 다른 조합, 숨김·퀘스트 레시피는 담지 않습니다.
@@ -151,7 +155,7 @@ internal static class UnpackDataTests
         ["EquipmentTool"] = Sheet("EquipmentTool", """{"Id":"FishingRod_Tier1","DisplayName":"낚싯대"}"""),
         ["Consumable"] = Sheet("Consumable",
             """{"Id":"BarPlatinum","DisplayName":"백금강괴"}""", """{"Id":"Material_Abyss_Runda_02","DisplayName":"포식의 마력석"}""",
-            """{"Id":"Recipe_SwordAndShield_20_1","DisplayName":"레시피: 해연의 숏소드ZZ"}""", """{"Id":"Peridot_ZZ","DisplayName":"세공된 페리도트ZZ"}""",
+            """{"Id":"Recipe_SwordAndShield_20_1","DisplayName":"레시피: 혹한의 숏소드ZZ"}""", """{"Id":"Peridot_ZZ","DisplayName":"세공된 페리도트ZZ"}""",
             """{"Id":"Herb","DisplayName":"약초"}""", """{"Id":"Potion","DisplayName":"생명력 포션"}""", """{"Id":"Steak","DisplayName":"스테이크"}"""),
     };
 
@@ -201,20 +205,27 @@ internal static class UnpackDataTests
             "나이트메어 드릴 층·시즌, 레이드·어비스 일정을 담음");
         Assert(requested.SequenceEqual(["AbyssDungeonGroup", "AbyssDungeonDifficulty", "AbyssDungeon", "AbyssDungeonSchedule", "RaidGroup", "RaidDifficulty", "Raid", "RaidSchedule",
                 "BreakthroughDungeonSeason", "BreakthroughDungeon", "Equipment", "EquipmentArcaneResistance"]), "필요한 시트만 받음");
-        Assert(MagicResistanceData.AbyssName(3) == "룬다 어비스" && MagicResistanceData.AbyssName(4) == "어비스 시즌 4", "이름을 모르는 시즌은 시즌 번호로 표시");
+        Assert(MagicResistanceData.AbyssName(2) == "시즌2 어비스" && MagicResistanceData.AbyssName(3) == "시즌3 어비스" && MagicResistanceData.AbyssName(0) == "어비스",
+            "어비스 이름은 공식 시즌 번호(AbyssDungeonGroup.SeasonNumber)로 '시즌N 어비스', 번호가 없으면(-1) '어비스'");
+        Assert(data.AbyssStages.Select(x => x.SeasonNumber).SequenceEqual([0, 2, 2, 2, 2]),
+            "던전 그룹을 SeasonNumber로 묶음(허상의 정박지·광기의 동굴 = 2, 시즌 번호 -1 = 0)");
 
         static DateTimeOffset Kst(string time) => DateTimeOffset.Parse(time + "+09:00", System.Globalization.CultureInfo.InvariantCulture);
         var before = MagicPressureLineup.At(data, Kst("2026-10-19 05:59:59"));
-        Assert(before.Farming.Select(x => x.Name).SequenceEqual(["룬다 어비스 어려움"]) && before.AbyssHell.Select(x => x.Name).SequenceEqual(["지옥1"]),
+        Assert(before.Farming.Select(x => x.Name).SequenceEqual(["시즌2 어비스 어려움"]) && before.AbyssHell.SelectMany(x => x.Stages).Select(x => x.Name).SequenceEqual(["지옥1"]),
             "일정(KST)에서 아직 열리지 않은 어비스 난이도는 빼고, 열린 가장 높은 지옥 밖 난이도를 파밍으로 보여줌");
         var lineup = MagicPressureLineup.At(data, Kst("2026-10-19 06:00:00"));
-        Assert(lineup.AbyssName == "룬다 어비스" && lineup.Farming.Select(x => x.Name).SequenceEqual(["룬다 어비스 매우 어려움2"])
-               && lineup.AbyssHell.Select(x => x.Name).SequenceEqual(["지옥1", "지옥2"]),
+        Assert(lineup.AbyssHell.Single().AbyssName == "시즌2 어비스" && lineup.Farming.Select(x => x.Name).SequenceEqual(["시즌2 어비스 매우 어려움2"])
+               && lineup.AbyssHell.Single().Stages.Select(x => x.Name).SequenceEqual(["지옥1", "지옥2"]),
             "던전 그룹마다 열린 난이도를 합치고, 열린 지옥 난이도 중 기준이 있는 것만 지옥 단계 순으로");
         var raid = MagicPressureLineup.At(data, DateTimeOffset.Parse("2026-11-20T00:00:00Z"));
-        Assert(raid.Farming.Select(x => x.Name).SequenceEqual(["룬다 어비스 매우 어려움2", "카브락 어려움", "적월의 스카스 매우 어려움"])
-               && raid.Drill.Select(x => x.Zone).SequenceEqual([21, 28, 29, 30]),
-            "어비스 일정이 끝난 뒤에는 마지막 회차를 쓰고, 레이드는 열린 가장 높은 난이도(UTC 일정)·나이트메어 드릴은 지금 시즌의 21층 이상");
+        Assert(raid.Farming.Select(x => x.Name).SequenceEqual(["카브락 어려움", "적월의 스카스 매우 어려움"])
+               && raid.AbyssHell.Count == 0 && raid.Drill.Select(x => x.Zone).SequenceEqual([21, 28, 29, 30]),
+            "어비스 일정이 끝난 뒤에는 어비스를 보여주지 않고, 레이드는 열린 가장 높은 난이도(UTC 일정)·나이트메어 드릴은 지금 시즌의 21층 이상");
+        Assert(before.Upcoming.Select(x => (x.Content.Name, x.OpensAt)).SequenceEqual([
+                   ("시즌2 어비스 매우 어려움2", Kst("2026-10-19 06:00:00")), ("시즌2 어비스 지옥2", Kst("2026-10-19 06:00:00")),
+                   ("카브락 어려움", Kst("2026-11-16 06:00:00")), ("적월의 스카스 매우 어려움", Kst("2026-11-16 06:00:00")), ("카브락 매우 어려움", Kst("2026-11-23 06:00:00"))]),
+            "앞으로 어비스·레이드 일정에서 처음 열리는 난이도를 여는 시각 순으로 미리 모음(이미 열린 지옥1·어려움은 빼고, 끝나는 어려움은 다시 넣지 않음)");
         Assert(MagicPressureLineup.At(data, DateTimeOffset.Parse("2026-11-22T21:00:00Z")).Farming.Any(x => x.Name == "카브락 매우 어려움"),
             "레이드 일정이 바뀌면 새로 열린 난이도로 바뀜");
 
@@ -223,29 +234,51 @@ internal static class UnpackDataTests
             ["AbyssDungeon"] = s_Sheets["AbyssDungeon"].Replace("""CaveofMadness","Difficulty":"Hell_1","RequiredArcaneResistance":3500""", """CaveofMadness","Difficulty":"Hell_1","RequiredArcaneResistance":3600"""),
         };
         var conflicted = await dataset.BuildAsync(Fetcher(conflict), default);
-        Assert(conflicted.AbyssStages.Single(x => x.Season == 3 && x.Name == "지옥1") is { RequiredResistance: 3_500, Pressure: 4_400 },
-            "같은 시즌·난이도의 기준값이 던전마다 다르면 실패하지 않고 시트에서 먼저 나온 던전의 값을 씀");
+        Assert(conflicted.AbyssStages.Where(x => x.Season == 3 && x.Name == "지옥1").Select(x => (x.SeasonNumber, x.RequiredResistance)).SequenceEqual([(2, 3_500)]),
+            "같은 시즌 번호에서 같은 난이도 값이 던전마다 다르면 실패하지 않고 시트에서 먼저 나온 던전의 값을 씀");
+        var newSeason = new Dictionary<string, string>(conflict)
+        {
+            ["AbyssDungeonGroup"] = s_Sheets["AbyssDungeonGroup"].Replace("""{"Id":"CaveofMadness","Season":"Abyss_Season_03","SeasonNumber":2}""", """{"Id":"CaveofMadness","Season":"Abyss_Season_03","SeasonNumber":3}"""),
+        };
+        var splitData = await dataset.BuildAsync(Fetcher(newSeason), default);
+        Assert(splitData.AbyssStages.Where(x => x.Season == 3 && x.Name == "지옥1").Select(x => (x.SeasonNumber, x.RequiredResistance)).SequenceEqual([(2, 3_500), (3, 3_600)]),
+            "같은 데이터 시즌이어도 SeasonNumber가 다른 던전 그룹은 다른 어비스(시즌2·시즌3)로 나눔");
+        var split = MagicPressureLineup.At(splitData, Kst("2026-10-19 06:00:00"));
+        Assert(split.AbyssHell.Select(x => (x.AbyssName, string.Join(",", x.Stages.Select(s => $"{s.Name} {s.RequiredResistance}"))))
+                   .SequenceEqual([("시즌2 어비스", "지옥1 3500"), ("시즌3 어비스", "지옥1 3600")])
+               && split.Farming.Select(x => x.Name).SequenceEqual(["시즌2 어비스 매우 어려움2"]),
+            "시즌 번호마다 그 시즌 던전 그룹에 열린 난이도만 따로 보여줌(광기의 동굴에만 열린 지옥2는 시즌2 어비스에 넣지 않고, 시즌3 어비스는 지옥 밖 기준이 없어 파밍 없음)");
+        var drillBreak = new Dictionary<string, string>(s_Sheets)
+        {
+            ["BreakthroughDungeonSeason"] = s_Sheets["BreakthroughDungeonSeason"].Replace("""{"Id":"Breakthrough_Season_03",""",
+                """{"Id":"Breakthrough_Season_04","Schedule":{"Item1":"KST","Item2":"2027-01-14 06:00:00","Item3":"2027-02-18 06:00:00"}}""" + "\n," + """{"Id":"Breakthrough_Season_03","""),
+        };
+        var resting = await dataset.BuildAsync(Fetcher(drillBreak), default);
+        Assert(MagicPressureLineup.At(resting, Kst("2026-12-20 12:00:00")).Drill.Count == 0
+               && MagicPressureLineup.At(data, Kst("2026-12-20 12:00:00")).Drill.Count == 0
+               && MagicPressureLineup.At(resting, Kst("2027-01-14 06:00:00")).Drill.Count == 0,
+            "나이트메어 드릴 시즌이 끝나면 다음 시즌 데이터가 있든 없든 종료 시각 이후 보여주지 않음(다음 시즌은 기준값이 있어야 보임)");
         var badZone = new Dictionary<string, string>(s_Sheets) { ["RaidSchedule"] = s_Sheets["RaidSchedule"].Replace("\"Item1\":\"UTC\"", "\"Item1\":\"PST\"") };
         await AssertThrowsAsync<InvalidDataException>(() => dataset.BuildAsync(Fetcher(badZone), default), "모르는 일정 시간대는 검증 실패");
-        var noRing = new Dictionary<string, string>(s_Sheets) { ["Equipment"] = s_Sheets["Equipment"].Replace("해연의 페리도트 링", "잔영의 페리도트 링") };
-        await AssertThrowsAsync<InvalidDataException>(() => dataset.BuildAsync(Fetcher(noRing), default), "해연 장비 부위가 하나라도 없으면 검증 실패");
-        var mixed = new Dictionary<string, string>(s_Sheets) { ["Equipment"] = s_Sheets["Equipment"].Replace("\"Bow_20_2\",\"DisplayName\":\"해연의 숏보우ZZ\",\"EquipmentType\":\"Weapon\",\"EquipmentArcaneResistance\":\"ArcaneResistance_Tier20_Weapon_2\"", "\"Bow_20_2\",\"DisplayName\":\"해연의 숏보우ZZ\",\"EquipmentType\":\"Weapon\",\"EquipmentArcaneResistance\":\"ArcaneResistance_Tier20_Weapon_1\"") };
-        await AssertThrowsAsync<InvalidDataException>(() => dataset.BuildAsync(Fetcher(mixed), default), "같은 부위 해연 장비의 마도저항 기준이 다르면 검증 실패");
+        var noRing = new Dictionary<string, string>(s_Sheets) { ["Equipment"] = s_Sheets["Equipment"].Replace("혹한의 페리도트 링", "잔영의 페리도트 링") };
+        await AssertThrowsAsync<InvalidDataException>(() => dataset.BuildAsync(Fetcher(noRing), default), "혹한 장비 부위가 하나라도 없으면 검증 실패");
+        var mixed = new Dictionary<string, string>(s_Sheets) { ["Equipment"] = s_Sheets["Equipment"].Replace("\"Bow_20_2\",\"DisplayName\":\"혹한의 숏보우ZZ\",\"EquipmentType\":\"Weapon\",\"EquipmentArcaneResistance\":\"ArcaneResistance_Tier21_Weapon_2\"", "\"Bow_20_2\",\"DisplayName\":\"혹한의 숏보우ZZ\",\"EquipmentType\":\"Weapon\",\"EquipmentArcaneResistance\":\"ArcaneResistance_Tier21_Weapon_1\"") };
+        await AssertThrowsAsync<InvalidDataException>(() => dataset.BuildAsync(Fetcher(mixed), default), "같은 부위 혹한 장비의 마도저항 기준이 다르면 검증 실패");
 
         var restored = Restore(dataset, data);
         Assert(restored.AbyssStages.SequenceEqual(data.AbyssStages) && restored.RaidStages.SequenceEqual(data.RaidStages) && restored.DrillStages.SequenceEqual(data.DrillStages)
                && restored.DrillSeasons.SequenceEqual(data.DrillSeasons)
-               && restored.AbyssSchedules.Zip(data.AbyssSchedules).All(x => x.First.Start == x.Second.Start && x.First.End == x.Second.End && x.First.Season == x.Second.Season && x.First.Difficulties.SequenceEqual(x.Second.Difficulties))
+               && restored.AbyssSchedules.Zip(data.AbyssSchedules).All(x => x.First.Start == x.Second.Start && x.First.End == x.Second.End && x.First.Season == x.Second.Season && x.First.Open.SequenceEqual(x.Second.Open))
                && restored.RaidSchedules.Zip(data.RaidSchedules).All(x => x.First.Start == x.Second.Start && x.First.End == x.Second.End && x.First.Raids.SequenceEqual(x.Second.Raids))
-               && restored.HaeyeonEquipment.OrderBy(x => x.Key).SequenceEqual(data.HaeyeonEquipment.OrderBy(x => x.Key)), "마도저항 캐시 저장·복원");
+               && restored.HokhanEquipment.OrderBy(x => x.Key).SequenceEqual(data.HokhanEquipment.OrderBy(x => x.Key)), "마도저항 캐시 저장·복원");
         using (var old = JsonDocument.Parse("""{"abyssSeason":3,"abyssHell":[{"name":"지옥1","required":3500,"pressure":4400}],"haeyeon":{}}"""))
             Assert(Throws(() => dataset.Read(old.RootElement)), "예전 형식 캐시는 읽지 않고 저장소에서 다시 만듦");
 
-        var growth = HaeyeonGrowth.From(data);
-        Assert(growth.InitialResistance == 7_200 && growth.MaxResistance == 10_000 && growth.MaxUnits == 200,
-            "게임 데이터의 해연 장비 범위로 해연 비용 계산 범위 7,200~10,000을 만듦");
-        var offStep = new Dictionary<ArcaneEquipmentPart, EquipmentResistanceRange>(data.HaeyeonEquipment) { [ArcaneEquipmentPart.Weapon] = new(840, 1_414) };
-        Assert(ThrowsInvalid(() => new HaeyeonGrowth(offStep)), "범위가 감정 단위(무기 28)와 맞지 않으면 계산하지 않음");
+        var growth = HokhanGrowth.From(data);
+        Assert(growth.InitialResistance == 9_400 && growth.MaxResistance == 13_000 && growth.MaxUnits == 200,
+            "게임 데이터의 혹한 장비 범위(해연 장비는 무시)로 혹한 비용 계산 범위 9,400~13,000을 만듦");
+        var offStep = new Dictionary<ArcaneEquipmentPart, EquipmentResistanceRange>(data.HokhanEquipment) { [ArcaneEquipmentPart.Weapon] = new(1_100, 1_838) };
+        Assert(ThrowsInvalid(() => new HokhanGrowth(offStep)), "범위가 감정 단위(무기 36)와 맞지 않으면 계산하지 않음");
     }
 
     private static async Task CraftingDatasetTests()
@@ -253,13 +286,13 @@ internal static class UnpackDataTests
         var dataset = new UnpackCraftingDataset();
         var requested = new List<string>();
         var table = await dataset.BuildAsync(Fetcher(s_Sheets, requested), default);
-        Assert(table.Items.Select(x => x.Name).SequenceEqual(["해연의 숏소드ZZ", "해연의 비늘 갑옷 투구ZZ", "해연의 페리도트 링ZZ", "낚싯대", "생명력 포션", "스테이크"]),
+        Assert(table.Items.Select(x => x.Name).SequenceEqual(["혹한의 숏소드ZZ", "혹한의 비늘 갑옷 투구ZZ", "혹한의 페리도트 링ZZ", "낚싯대", "생명력 포션", "스테이크"]),
             "제작 화면에 항상 보이는 레시피만 담고(레시피 아이템 필요·숨김·퀘스트 제외), 같은 결과물은 시트 순서상 첫 레시피만");
-        Assert(table.ByName["해연의 숏소드ZZ"] is { Category: "무기", Slot: "Weapon", ArmorType: "", Quantity: 1, Id: "SwordAndShield_20_2" } r
+        Assert(table.ByName["혹한의 숏소드ZZ"] is { Category: "무기", Slot: "Weapon", ArmorType: "", Quantity: 1, Id: "SwordAndShield_20_2" } r
                && r.Ingredients.SequenceEqual([new CraftingIngredient("백금강괴", 5), new CraftingIngredient("포식의 마력석", 15)]),
             "결과물·재료 이름은 각 시트의 DisplayName, 무기는 장비 부위 Weapon");
-        Assert(table.ByName["해연의 비늘 갑옷 투구ZZ"] is { Category: "방어구", Slot: "Hat", ArmorType: "중갑" }
-               && table.ByName["해연의 페리도트 링ZZ"] is { Category: "장신구", Slot: "Ring", ArmorType: "" },
+        Assert(table.ByName["혹한의 비늘 갑옷 투구ZZ"] is { Category: "방어구", Slot: "Hat", ArmorType: "중갑" }
+               && table.ByName["혹한의 페리도트 링ZZ"] is { Category: "장신구", Slot: "Ring", ArmorType: "" },
             "방어구는 재질(EquipmentMaterialType.DisplayName)을 담고, 장신구는 재질을 담지 않음");
         Assert(table.ByName["낚싯대"].Category == "도구" && table.ByName["생명력 포션"] is { Category: "아이템", Quantity: 5, Slot: "" } && table.ByName["스테이크"].Category == "음식",
             "도구·음식·아이템 분류와 결과물 수량");

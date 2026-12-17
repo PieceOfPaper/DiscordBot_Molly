@@ -2,36 +2,37 @@ using System.Globalization;
 using Microsoft.Data.Sqlite;
 using Molly.Market;
 
-namespace Molly.HaeyeonMarket;
+namespace Molly.HokhanMarket;
 
-// 등락률(%)이 null이면 저장된 값이 없는 것이라 기본값(HaeyeonMarketRules)을 씁니다.
-public sealed record HaeyeonMonitorChannel(ulong GuildId, ulong ChannelId, DateTimeOffset RegisteredAtUtc, int? ProductChangePercent = null, int? MaterialChangePercent = null)
+// 등락률(%)이 null이면 저장된 값이 없는 것이라 기본값(HokhanMarketRules)을 씁니다.
+public sealed record HokhanMonitorChannel(ulong GuildId, ulong ChannelId, DateTimeOffset RegisteredAtUtc, int? ProductChangePercent = null, int? MaterialChangePercent = null)
 {
-    public HaeyeonThresholds Thresholds => new(
-        ProductChangePercent is { } product ? product / 100m : HaeyeonMarketRules.ProductChangeThreshold,
-        MaterialChangePercent is { } material ? material / 100m : HaeyeonMarketRules.MaterialChangeThreshold);
+    public HokhanThresholds Thresholds => new(
+        ProductChangePercent is { } product ? product / 100m : HokhanMarketRules.ProductChangeThreshold,
+        MaterialChangePercent is { } material ? material / 100m : HokhanMarketRules.MaterialChangeThreshold);
 }
 
 // 한 번의 정각 수집에서 저장할 원본 시세. IsProduct는 제작 아이템 여부입니다.
-public sealed record HaeyeonPriceSnapshot(MarketPrice Price, bool IsProduct);
+public sealed record HokhanPriceSnapshot(MarketPrice Price, bool IsProduct);
 
 // 마지막 정각 수집에서 저장한 시세 전체(매진·매물 부족 포함).
-public sealed record HaeyeonLatestPrices(DateTimeOffset CollectedAtUtc, IReadOnlyDictionary<string, MarketPrice> Prices);
+public sealed record HokhanLatestPrices(DateTimeOffset CollectedAtUtc, IReadOnlyDictionary<string, MarketPrice> Prices);
 
 /// <summary>
-/// /해연시세알림 SQLite 저장소. 길드별 알림 채널(길드당 1개)과 등락률, 마지막 정각 수집의 시세,
+/// /혹한시세알림 SQLite 저장소. 길드별 알림 채널(길드당 1개)과 등락률, 마지막 정각 수집의 시세,
 /// 길드·아이템별 과거시세·현재시세, 제작 아이템별 유불리 상태를 보관합니다.
 /// 시세 이력은 모비라이프가 보관하므로 몰리는 마지막 성공 회차의 시세만 남깁니다(회차마다 통째로 교체).
 /// </summary>
-public sealed class HaeyeonMarketStore
+public sealed class HokhanMarketStore
 {
-    // 추세 알림 상태 표(market_trend_alert_state)에서 해연 시세를 구분하는 값. 상자·패키지 모니터링 Id와 겹치지 않아야 합니다.
+    // 추세 알림 상태 표(market_trend_alert_state)에서 혹한 시세를 구분하는 값. 상자·패키지 모니터링 Id와 겹치지 않아야 합니다.
+    // 테이블 이름(haeyeon_*)과 이 값은 시즌 2(해연) 때 정한 것으로, 등록 채널·등락률을 이어 쓰려고 그대로 둡니다.
     public const string TrendMonitorId = "haeyeon";
 
     private readonly string m_DatabasePath;
     private readonly SemaphoreSlim m_Gate = new(1, 1);
 
-    public HaeyeonMarketStore(string? databasePath = null)
+    public HokhanMarketStore(string? databasePath = null)
     {
         MollySqlite.EnsureProvider();
         m_DatabasePath = databasePath ?? MollyDataPaths.DatabasePath;
@@ -113,7 +114,7 @@ public sealed class HaeyeonMarketStore
 
     // 이전에 등록된 채널을 돌려줍니다(없으면 null). 길드당 하나만 유지하므로 다른 채널에서 등록하면 옮겨집니다.
     // 등락률(%)은 null이면 저장하지 않고(NULL) 기본값을 따르게 합니다.
-    public async Task<HaeyeonMonitorChannel?> SetChannelAsync(ulong guildId, ulong channelId, DateTimeOffset nowUtc,
+    public async Task<HokhanMonitorChannel?> SetChannelAsync(ulong guildId, ulong channelId, DateTimeOffset nowUtc,
         int? productChangePercent = null, int? materialChangePercent = null, CancellationToken ct = default)
     {
         await m_Gate.WaitAsync(ct).ConfigureAwait(false);
@@ -142,7 +143,7 @@ public sealed class HaeyeonMarketStore
         finally { m_Gate.Release(); }
     }
 
-    public async Task<HaeyeonMonitorChannel?> RemoveChannelAsync(ulong guildId, CancellationToken ct = default)
+    public async Task<HokhanMonitorChannel?> RemoveChannelAsync(ulong guildId, CancellationToken ct = default)
     {
         await m_Gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -162,7 +163,7 @@ public sealed class HaeyeonMarketStore
         finally { m_Gate.Release(); }
     }
 
-    public async Task<IReadOnlyList<HaeyeonMonitorChannel>> GetChannelsAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<HokhanMonitorChannel>> GetChannelsAsync(CancellationToken ct = default)
     {
         await m_Gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -171,7 +172,7 @@ public sealed class HaeyeonMarketStore
             await using var command = connection.CreateCommand();
             command.CommandText = $"SELECT {ChannelColumns} FROM haeyeon_monitor_channels ORDER BY guild_id;";
             await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-            var result = new List<HaeyeonMonitorChannel>();
+            var result = new List<HokhanMonitorChannel>();
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
                 result.Add(ReadChannel(reader));
             return result;
@@ -179,7 +180,7 @@ public sealed class HaeyeonMarketStore
         finally { m_Gate.Release(); }
     }
 
-    public async Task<HaeyeonMonitorChannel?> GetChannelAsync(ulong guildId, CancellationToken ct = default)
+    public async Task<HokhanMonitorChannel?> GetChannelAsync(ulong guildId, CancellationToken ct = default)
     {
         await m_Gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -206,7 +207,7 @@ public sealed class HaeyeonMarketStore
         finally { m_Gate.Release(); }
     }
 
-    public async Task<HaeyeonLatestPrices?> LoadLatestPricesAsync(CancellationToken ct = default)
+    public async Task<HokhanLatestPrices?> LoadLatestPricesAsync(CancellationToken ct = default)
     {
         await m_Gate.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -228,7 +229,7 @@ public sealed class HaeyeonMarketStore
                     reader.GetInt64(6) != 0, Parse(reader.GetString(7)),
                     NullableDecimal(reader, 8), NullableDecimal(reader, 9), NullableDecimal(reader, 10), NullableDecimal(reader, 11));
             }
-            return collectedAt is null ? null : new HaeyeonLatestPrices(Parse(collectedAt), prices);
+            return collectedAt is null ? null : new HokhanLatestPrices(Parse(collectedAt), prices);
         }
         finally { m_Gate.Release(); }
     }
@@ -298,7 +299,7 @@ public sealed class HaeyeonMarketStore
     /// </summary>
     public async Task SaveRunAsync(
         DateTimeOffset collectedAtUtc,
-        IEnumerable<HaeyeonPriceSnapshot> snapshots,
+        IEnumerable<HokhanPriceSnapshot> snapshots,
         IReadOnlyDictionary<ulong, IReadOnlyDictionary<string, ItemPriceState>> guildPriceStates,
         IEnumerable<CraftState> craftStates,
         IEnumerable<MarketTrendAlertState> trendStates,
@@ -377,7 +378,7 @@ public sealed class HaeyeonMarketStore
         return connection;
     }
 
-    private static async Task<HaeyeonMonitorChannel?> ReadChannelAsync(SqliteConnection connection, SqliteTransaction transaction, ulong guildId, CancellationToken ct)
+    private static async Task<HokhanMonitorChannel?> ReadChannelAsync(SqliteConnection connection, SqliteTransaction transaction, ulong guildId, CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
         command.Transaction = transaction;
@@ -389,7 +390,7 @@ public sealed class HaeyeonMarketStore
 
     private const string ChannelColumns = "guild_id, channel_id, registered_at_utc, product_change_percent, material_change_percent";
 
-    private static HaeyeonMonitorChannel ReadChannel(SqliteDataReader reader) => new(
+    private static HokhanMonitorChannel ReadChannel(SqliteDataReader reader) => new(
         checked((ulong)reader.GetInt64(0)), checked((ulong)reader.GetInt64(1)), Parse(reader.GetString(2)),
         reader.IsDBNull(3) ? null : reader.GetInt32(3), reader.IsDBNull(4) ? null : reader.GetInt32(4));
 

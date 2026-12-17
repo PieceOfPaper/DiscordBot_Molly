@@ -1,7 +1,7 @@
 using Discord;
 using Microsoft.Data.Sqlite;
 using Molly.Crafting;
-using Molly.HaeyeonMarket;
+using Molly.HokhanMarket;
 using Molly.KeywordMarket;
 using Molly.Market;
 using Molly.MobiLife;
@@ -157,12 +157,12 @@ internal static class MollyStatusTests
     {
         var ok = Success(s_Now.AddMinutes(-1));
         var allOk = MollyStatusReport.Build(new StatusReportInput(s_Now, s_Now.AddHours(-2),
-            [Line("공홈 수집", "공지", CollectionState.Ok, ok), Line("공홈 수집", "업데이트", CollectionState.Ok, ok), Line("시세 수집", "해연", CollectionState.Ok, ok)],
-            [new AlertEntry("공지", null, null, ChannelCheck.NotRegistered, null), new AlertEntry("해연 시세", null, null, ChannelCheck.NotRegistered, null)]));
+            [Line("공홈 수집", "공지", CollectionState.Ok, ok), Line("공홈 수집", "업데이트", CollectionState.Ok, ok), Line("시세 수집", "혹한", CollectionState.Ok, ok)],
+            [new AlertEntry("공지", null, null, ChannelCheck.NotRegistered, null), new AlertEntry("혹한 시세", null, null, ChannelCheck.NotRegistered, null)]));
         var text = string.Join("\n", allOk.Pages);
         Assert(allOk.Summary == StatusSummary.Ok && allOk.Title.EndsWith("정상") && text.Contains("확인 시각: 2026-10-29 20:15 KST")
                && text.Contains("이번 실행 시작: 2026-10-29 18:15 KST") && text.Contains("🟢 공지·업데이트 · 마지막 성공 20:14")
-               && text.Contains("공지·해연 시세 → 미등록") && !text.Contains("[확인할 내용]"),
+               && text.Contains("공지·혹한 시세 → 미등록") && !text.Contains("[확인할 내용]"),
             "모두 정상이고 미등록뿐이면 정상(미등록은 오류가 아님), 같은 상태는 한 줄로 묶음");
 
         var yesterday = s_Now.AddDays(-1);
@@ -172,7 +172,7 @@ internal static class MollyStatusTests
             Line("공홈 수집", "에린 노트", CollectionState.RecentFailure, Failure(s_Now.AddMinutes(-1), s_Now.AddMinutes(-6), 2)),
             Line("공홈 수집", "이벤트 마감용 목록", CollectionState.Preparing, Success(yesterday)),
             new CollectionLine("공홈 수집", "업데이트", null, true),
-            Line("시세 수집", "해연", CollectionState.Disabled, null, new JobDisabled(true, "모비라이프 API 키가 설정되지 않음"), used: true),
+            Line("시세 수집", "혹한", CollectionState.Disabled, null, new JobDisabled(true, "모비라이프 API 키가 설정되지 않음"), used: true),
             Line("시세 수집", "상자", CollectionState.Disabled, null, new JobDisabled(true, "모비라이프 API 키가 설정되지 않음")),
         ],
         [
@@ -181,7 +181,7 @@ internal static class MollyStatusTests
             new AlertEntry("이벤트", ChOther, null, new ChannelCheck(ChannelCheckKind.MissingPermissions, ["링크 첨부"]), new DeliveryView(yesterday, null, null)),
             new AlertEntry("에린 노트", null, null, ChannelCheck.NotRegistered, null),
             new AlertEntry("이벤트 마감", ChOther, "24시간 전", ChannelCheck.Ok, DeliveryView.None),
-            new AlertEntry("해연 시세", ChMarket, "장비 10% / 재료 20%", ChannelCheck.Ok,
+            new AlertEntry("혹한 시세", ChMarket, "장비 10% / 재료 20%", ChannelCheck.Ok,
                 DeliveryView.For(s_Now.AddDays(-2), s_Now.AddMinutes(-15), StatusErrorKinds.Permission)),
             AlertEntry.Failed("상자 시세"),
             new AlertEntry("패키지 시세", null, null, ChannelCheck.ChannelUnavailable, null),
@@ -189,7 +189,7 @@ internal static class MollyStatusTests
         var report = MollyStatusReport.Build(input);
         text = string.Join("\n", report.Pages);
         Assert(report.Summary == StatusSummary.NeedsAttention && report.Title.EndsWith("일부 확인 필요")
-               && text.Contains("원인: 에린 노트 최근 확인 실패, 업데이트 상태 조회 실패, 해연 필수 설정 누락, 이벤트 채널 권한 부족, 상자 시세 설정 조회 실패 외"),
+               && text.Contains("원인: 에린 노트 최근 확인 실패, 업데이트 상태 조회 실패, 혹한 필수 설정 누락, 이벤트 채널 권한 부족, 상자 시세 설정 조회 실패 외"),
             "문제가 있으면 일부 확인 필요와 짧은 원인 목록");
         Assert(text.Contains("🟡 에린 노트 · 최근 확인 실패") && text.Contains("└ 마지막 시도 20:14 / 마지막 성공 20:09 · 연속 실패 2회")
                && text.Contains("에린 노트: 응답 시간 초과. 이전 정상 데이터를 유지하고 다음 확인에서 다시 시도해요."),
@@ -198,16 +198,16 @@ internal static class MollyStatusTests
             "준비 중이면 과거 성공 시각을 날짜와 함께 표시");
         Assert(text.Contains("⚠️ 업데이트 · 상태를 불러오지 못함") && text.Contains("🟢 공지 · 마지막 성공") && text.Contains("상자 시세 → 설정을 불러오지 못함"),
             "한 항목 조회가 실패해도 나머지 항목은 표시");
-        Assert(text.Contains("⚪ 해연·상자 · 사용 안 함 — 모비라이프 API 키가 설정되지 않음 (필수 설정 누락)")
-               && report.Reasons.Contains("해연 필수 설정 누락") && !report.Reasons.Contains("상자 필수 설정 누락"),
+        Assert(text.Contains("⚪ 혹한·상자 · 사용 안 함 — 모비라이프 API 키가 설정되지 않음 (필수 설정 누락)")
+               && report.Reasons.Contains("혹한 필수 설정 누락") && !report.Reasons.Contains("상자 필수 설정 누락"),
             "필수 설정 누락은 이 서버가 쓰는 알림만 원인으로 올림");
         Assert(text.Contains($"공지·업데이트 → <#{ChNews}> · 설정 정상") && text.Contains($"이벤트 → <#{ChOther}> · 링크 첨부 권한 필요")
-               && text.Contains($"이벤트 마감 → <#{ChOther}> · 24시간 전 · 설정 정상") && text.Contains($"해연 시세 → <#{ChMarket}> · 장비 10% / 재료 20% · 설정 정상")
+               && text.Contains($"이벤트 마감 → <#{ChOther}> · 24시간 전 · 설정 정상") && text.Contains($"혹한 시세 → <#{ChMarket}> · 장비 10% / 재료 20% · 설정 정상")
                && text.Contains("에린 노트·패키지 시세 → 미등록"),
             "같은 채널·같은 결과는 묶고 마감 시간·등락률은 생략하지 않음");
         Assert(text.Contains("공지·업데이트·이벤트 마감 · 전송 기록 없음") && text.Contains("이벤트 · 마지막 전송 10-28 20:15")
-               && text.Contains("해연 시세 · 🔴 전송 실패 20:00 (메시지 전송 권한 부족) · 마지막 성공 10-27 20:15")
-               && report.Reasons.Contains("해연 시세 전송 실패"),
+               && text.Contains("혹한 시세 · 🔴 전송 실패 20:00 (메시지 전송 권한 부족) · 마지막 성공 10-27 20:15")
+               && report.Reasons.Contains("혹한 시세 전송 실패"),
             "전송 기록 없음은 오류가 아니고, 공통 수집과 별개로 이 서버의 전송 실패를 표시");
         Assert(report.Reasons.Contains("상태 기록 실패") && text.Contains("상태 기록에 1번 실패"), "상태 기록 실패를 드러냄");
 
@@ -409,10 +409,10 @@ internal static class MollyStatusTests
         using var mobiLife = new MobiLifeApiClient(new MobiLifeOptions { ApiKey = "test-key" }, http);
         var source = new CountingPriceSource();
         var recipeCalls = 0;
-        var haeyeonStore = new HaeyeonMarketStore(databasePath);
+        var haeyeonStore = new HokhanMarketStore(databasePath);
         await haeyeonStore.InitializeAsync();
-        var haeyeon = new HaeyeonMarketMonitor(_ => { recipeCalls++; return Task.FromResult<IReadOnlyList<CraftingRecipe>>([]); }, source, haeyeonStore,
-            new NullHaeyeonSender(), () => now, _ => { }, tracker);
+        var haeyeon = new HokhanMarketMonitor(_ => { recipeCalls++; return Task.FromResult<IReadOnlyList<CraftingRecipe>>([]); }, source, haeyeonStore,
+            new NullHokhanSender(), () => now, _ => { }, tracker);
         var boxStore = new KeywordMarketStore("box", databasePath);
         await boxStore.InitializeAsync();
         var packageStore = new KeywordMarketStore("package", databasePath);
@@ -421,7 +421,7 @@ internal static class MollyStatusTests
         var package = new KeywordMarketMonitor(KeywordMarketRules.Package, source, packageStore, new FailingKeywordSender(), () => now, _ => { }, tracker);
         var service = new MollyStatusService(tracker, news, events, eventSettings, mobiLife, haeyeon, box, package, () => now, _ => { });
 
-        // 공지: 기준 있음·최근 성공, 에린 노트: 기준 있음·최근 실패, 이벤트 마감: 등록·채널 삭제, 해연: 등록·권한 부족, 상자: 등록 후 해제.
+        // 공지: 기준 있음·최근 성공, 에린 노트: 기준 있음·최근 실패, 이벤트 마감: 등록·채널 삭제, 혹한: 등록·권한 부족, 상자: 등록 후 해제.
         await newsStore.BaselineBoardAsync("notice", [1], now.AddMinutes(-3));
         await statusStore.RecordJobAsync(StatusJobs.News(NewsBoards.Devnote), now.AddMinutes(-1), false, StatusErrorKinds.Timeout);
         await newsStore.BaselineBoardAsync("devnote", [1], now.AddMinutes(-11));
@@ -455,10 +455,10 @@ internal static class MollyStatusTests
         Assert(checks.Contains((ChNews, true)) && checks.Contains((ChNews, false)) && checks.Contains((ChOther, false)) && checks.Contains((ChMarket, false)) && checks.Count == 4,
             "등록된 알림만 실제 전송 방식에 맞는 권한으로 채널 확인");
         Assert(State(input, "공지") == CollectionState.Ok && State(input, "에린 노트") == CollectionState.RecentFailure
-               && State(input, "업데이트") == CollectionState.Delayed && State(input, "해연") == CollectionState.Delayed,
+               && State(input, "업데이트") == CollectionState.Delayed && State(input, "혹한") == CollectionState.Delayed,
             "기존 게시판 상태와 상태 표를 합쳐 작업별로 판정(이번 실행에 확인 기록이 없으면 지연)");
         Assert(text.Contains($"공지 → <#{ChNews}> · 설정 정상") && text.Contains("이벤트 마감 → 등록 채널을 확인할 수 없음 · 12시간 전")
-               && text.Contains($"해연 시세 → <#{ChMarket}> · 장비 15% / 재료 20% · 메시지 보내기 권한 필요") && text.Contains("상자 시세 → 미등록")
+               && text.Contains($"혹한 시세 → <#{ChMarket}> · 장비 15% / 재료 20% · 메시지 보내기 권한 필요") && text.Contains("상자 시세 → 미등록")
                && !report.Reasons.Any(r => r.StartsWith("상자 시세"))
                && text.Contains("패키지 시세 · 🔴 전송 실패 20:10 (채널 접근 불가)") && report.Reasons.Contains("패키지 시세 전송 실패"),
             "서버 설정·권한을 표시하고, 해제한 알림이나 현재 설정 등록 전의 실패는 현재 문제로 표시하지 않음");
@@ -474,8 +474,8 @@ internal static class MollyStatusTests
             disabledClient, haeyeon, box, package, () => now, _ => { }).GatherAsync(Guild, Check);
         var noKey = await new MollyStatusService(tracker, news, events, eventSettings, noKeyClient, haeyeon, box, package, () => now, _ => { }).GatherAsync(Guild, Check);
         Assert(disabled.Collections.Single(x => x.Name == "공지").View is { State: CollectionState.Disabled, Disabled.MissingSetting: false }
-               && disabled.Collections.Single(x => x.Name == "해연").View is { State: CollectionState.Disabled, Disabled.MissingSetting: false }
-               && noKey.Collections.Single(x => x.Name == "해연").View is { State: CollectionState.Disabled, Disabled.MissingSetting: true },
+               && disabled.Collections.Single(x => x.Name == "혹한").View is { State: CollectionState.Disabled, Disabled.MissingSetting: false }
+               && noKey.Collections.Single(x => x.Name == "혹한").View is { State: CollectionState.Disabled, Disabled.MissingSetting: true },
             "의도적인 비활성화와 필수 설정 누락을 구분");
 
         var failingInput = await service.GatherAsync(Guild, (_, _) => throw new InvalidOperationException("boom"));
@@ -525,9 +525,9 @@ internal static class MollyStatusTests
             channel.ChannelId == FailChannel ? throw new AlertDeliveryException(StatusErrorKinds.Permission, "권한 없음") : Task.CompletedTask;
     }
 
-    private sealed class NullHaeyeonSender : IHaeyeonAlertSender
+    private sealed class NullHokhanSender : IHokhanAlertSender
     {
-        public Task SendAsync(HaeyeonMonitorChannel channel, IReadOnlyList<Embed> embeds, CancellationToken ct) => Task.CompletedTask;
+        public Task SendAsync(HokhanMonitorChannel channel, IReadOnlyList<Embed> embeds, CancellationToken ct) => Task.CompletedTask;
     }
 
     private sealed class CountingPageSource : IMobiEventPageSource

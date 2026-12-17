@@ -5,36 +5,36 @@ using Molly.Crafting;
 using Molly.Market;
 using Molly.Status;
 
-namespace Molly.HaeyeonMarket;
+namespace Molly.HokhanMarket;
 
-public interface IHaeyeonAlertSender
+public interface IHokhanAlertSender
 {
     // 실패는 예외로 알립니다. 한 채널의 실패가 다른 채널 전송을 막지 않도록 호출자가 채널별로 처리합니다.
-    Task SendAsync(HaeyeonMonitorChannel channel, IReadOnlyList<Embed> embeds, CancellationToken ct);
+    Task SendAsync(HokhanMonitorChannel channel, IReadOnlyList<Embed> embeds, CancellationToken ct);
 }
 
 // ErrorKind는 실패 분류(StatusErrorKinds)로 /몰리상태에 남깁니다.
-public sealed record HaeyeonRunResult(bool Success, string Message, string? ErrorKind = null);
+public sealed record HokhanRunResult(bool Success, string Message, string? ErrorKind = null);
 
 /// <summary>
-/// 해연 제작 아이템·재료 시세를 매 정각 수집해 저장하고, 변동·유불리 전환 시 등록된 채널에 알립니다.
+/// 혹한 제작 아이템·재료 시세를 매 정각 수집해 저장하고, 변동·유불리 전환 시 등록된 채널에 알립니다.
 /// 시세 변동은 길드별 등락률·과거시세로 판정하며, 알림을 보낸 뒤 과거시세·유불리 상태를 갱신합니다.
 /// </summary>
-public sealed class HaeyeonMarketMonitor
+public sealed class HokhanMarketMonitor
 {
     private readonly Func<CancellationToken, Task<IReadOnlyList<CraftingRecipe>>> m_Recipes;
     private readonly IMarketPriceSource m_Source;
-    private readonly IHaeyeonAlertSender m_Sender;
+    private readonly IHokhanAlertSender m_Sender;
     private readonly Func<DateTimeOffset> m_UtcNow;
     private readonly Action<string> m_Log;
     private readonly MollyStatusTracker? m_Status;
     private readonly SemaphoreSlim m_RunGate = new(1, 1);
 
-    public HaeyeonMarketMonitor(
+    public HokhanMarketMonitor(
         Func<CancellationToken, Task<IReadOnlyList<CraftingRecipe>>> recipes,
         IMarketPriceSource source,
-        HaeyeonMarketStore store,
-        IHaeyeonAlertSender sender,
+        HokhanMarketStore store,
+        IHokhanAlertSender sender,
         Func<DateTimeOffset>? utcNow = null,
         Action<string>? log = null,
         MollyStatusTracker? status = null)
@@ -45,10 +45,10 @@ public sealed class HaeyeonMarketMonitor
         Store = store;
         m_Sender = sender;
         m_UtcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
-        m_Log = log ?? (msg => Console.WriteLine($"[해연시세] {msg}"));
+        m_Log = log ?? (msg => Console.WriteLine($"[혹한시세] {msg}"));
     }
 
-    public HaeyeonMarketStore Store { get; }
+    public HokhanMarketStore Store { get; }
     public string Attribution => m_Source.Attribution;
 
     public static DateTimeOffset NextHourUtc(DateTimeOffset nowUtc) => MarketSchedule.NextHourUtc(nowUtc);
@@ -88,10 +88,10 @@ public sealed class HaeyeonMarketMonitor
         MarketSchedule.CollectWithRetryAsync(async token => (await CollectAsync(token).ConfigureAwait(false)).Success,
             m_UtcNow, Task.Delay, m_Log, ct);
 
-    public async Task<HaeyeonRunResult> CollectAsync(CancellationToken ct)
+    public async Task<HokhanRunResult> CollectAsync(CancellationToken ct)
     {
         await m_RunGate.WaitAsync(ct).ConfigureAwait(false);
-        var run = m_Status?.Begin(StatusJobs.Market(StatusJobs.HaeyeonMonitorId));
+        var run = m_Status?.Begin(StatusJobs.Market(StatusJobs.HokhanMonitorId));
         try
         {
             var result = await CollectLockedAsync(ct).ConfigureAwait(false);
@@ -107,33 +107,33 @@ public sealed class HaeyeonMarketMonitor
         catch (Exception ex)
         {
             m_Log($"수집 실패: {ex}");
-            var result = new HaeyeonRunResult(false, $"수집 실패: {ex.Message}", StatusErrorKinds.ClassifyCollection(ex));
+            var result = new HokhanRunResult(false, $"수집 실패: {ex.Message}", StatusErrorKinds.ClassifyCollection(ex));
             if (run is not null) await m_Status!.CompleteAsync(run, false, result.ErrorKind).ConfigureAwait(false);
             return result;
         }
         finally { m_RunGate.Release(); }
     }
 
-    private async Task<HaeyeonRunResult> CollectLockedAsync(CancellationToken ct)
+    private async Task<HokhanRunResult> CollectLockedAsync(CancellationToken ct)
     {
         var collectedAt = m_UtcNow();
         var recipes = await m_Recipes(ct).ConfigureAwait(false);
-        if (recipes.Count == 0) return new HaeyeonRunResult(false, "게임 데이터의 해연 제작 레시피가 없어 수집하지 않았습니다.", StatusErrorKinds.SourceData);
-        var tracked = HaeyeonMarketEvaluator.TrackedNames(recipes);
+        if (recipes.Count == 0) return new HokhanRunResult(false, "게임 데이터의 혹한 제작 레시피가 없어 수집하지 않았습니다.", StatusErrorKinds.SourceData);
+        var tracked = HokhanMarketEvaluator.TrackedNames(recipes);
 
         // 검색어 중 하나라도 실패하면 일부 시세만으로 잘못 알리지 않도록 이번 회차 전체를 건너뜁니다.
         var prices = new Dictionary<string, MarketPrice>(StringComparer.Ordinal);
-        foreach (var keyword in HaeyeonMarketRules.SearchKeywords)
+        foreach (var keyword in HokhanMarketRules.SearchKeywords)
         {
             var search = await m_Source.SearchAsync(keyword, null, ct).ConfigureAwait(false);
             if (!search.IsSuccess)
-                return new HaeyeonRunResult(false, $"'{keyword}' 시세 조회 실패로 이번 회차를 건너뜁니다: {search.FailureMessage}", search.FailureKind ?? StatusErrorKinds.Unavailable);
+                return new HokhanRunResult(false, $"'{keyword}' 시세 조회 실패로 이번 회차를 건너뜁니다: {search.FailureMessage}", search.FailureKind ?? StatusErrorKinds.Unavailable);
             foreach (var price in search.Prices!)
                 if (tracked.ContainsKey(price.Name)) prices.TryAdd(price.Name, price);
         }
 
         // 유불리는 모든 길드가 같이 쓰고, 시세 변동은 길드별 등락률·과거시세로 따로 판정합니다.
-        var crafts = HaeyeonMarketEvaluator.EvaluateCrafts(recipes, prices, await Store.LoadCraftStatesAsync(ct).ConfigureAwait(false), collectedAt);
+        var crafts = HokhanMarketEvaluator.EvaluateCrafts(recipes, prices, await Store.LoadCraftStatesAsync(ct).ConfigureAwait(false), collectedAt);
         var missing = tracked.Keys.Where(x => !prices.ContainsKey(x)).ToArray();
         if (missing.Length > 0)
             m_Log($"시세 검색 결과에 없는 이름 {missing.Length}개(시트 이름 또는 검색어 확인): {string.Join(", ", missing)}");
@@ -150,43 +150,43 @@ public sealed class HaeyeonMarketMonitor
         foreach (var channel in await Store.GetChannelsAsync(ct).ConfigureAwait(false))
         {
             var previous = previousByGuild.GetValueOrDefault(channel.GuildId) ?? new Dictionary<string, ItemPriceState>(StringComparer.Ordinal);
-            var priceResult = HaeyeonMarketEvaluator.EvaluatePrices(recipes, prices, previous, channel.Thresholds, collectedAt, lastPrices);
+            var priceResult = HokhanMarketEvaluator.EvaluatePrices(recipes, prices, previous, channel.Thresholds, collectedAt, lastPrices);
             guildStates[channel.GuildId] = priceResult.States;
             priceAlerts += priceResult.Alerts.Count;
-            var evaluation = new HaeyeonEvaluation(priceResult.Alerts, crafts.Alerts, priceResult.States, crafts.States, priceResult.MissingNames, priceResult.UnreliableNames)
+            var evaluation = new HokhanEvaluation(priceResult.Alerts, crafts.Alerts, priceResult.States, crafts.States, priceResult.MissingNames, priceResult.UnreliableNames)
                 { TrendAlerts = trendAlerts };
             if (!evaluation.HasAlerts) continue;
             try
             {
-                await m_Sender.SendAsync(channel, HaeyeonMarketMessages.BuildAlertEmbeds(evaluation, collectedAt, m_Source.Attribution), ct).ConfigureAwait(false);
+                await m_Sender.SendAsync(channel, HokhanMarketMessages.BuildAlertEmbeds(evaluation, collectedAt, m_Source.Attribution), ct).ConfigureAwait(false);
                 sent++;
                 if (m_Status is not null)
-                    await m_Status.RecordDeliveryAsync(channel.GuildId, StatusAlerts.Market(StatusJobs.HaeyeonMonitorId), channel.ChannelId, true).ConfigureAwait(false);
+                    await m_Status.RecordDeliveryAsync(channel.GuildId, StatusAlerts.Market(StatusJobs.HokhanMonitorId), channel.ChannelId, true).ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
             catch (Exception ex)
             {
                 m_Log($"알림 전송 실패 (guild:{channel.GuildId}, channel:{channel.ChannelId}): {ex.Message}");
                 if (m_Status is not null)
-                    await m_Status.RecordDeliveryAsync(channel.GuildId, StatusAlerts.Market(StatusJobs.HaeyeonMonitorId), channel.ChannelId, false,
+                    await m_Status.RecordDeliveryAsync(channel.GuildId, StatusAlerts.Market(StatusJobs.HokhanMonitorId), channel.ChannelId, false,
                         StatusErrorKinds.ClassifyDelivery(ex)).ConfigureAwait(false);
             }
         }
 
         await Store.SaveRunAsync(collectedAt,
-            prices.Values.Select(x => new HaeyeonPriceSnapshot(x, tracked[x.Name])),
+            prices.Values.Select(x => new HokhanPriceSnapshot(x, tracked[x.Name])),
             guildStates, crafts.States.Values, trend.States.Values.Where(x => tracked.ContainsKey(x.ItemKey)), ct).ConfigureAwait(false);
-        return new HaeyeonRunResult(true,
+        return new HokhanRunResult(true,
             $"수집 완료: 시세 {prices.Count}/{tracked.Count}개, 변동 알림 {priceAlerts}건(길드 합계), 유불리 전환 {crafts.Alerts.Count}건, 상승·하락 흐름 {trendAlerts.Count}건, 전송 채널 {sent}곳");
     }
 }
 
-public static class HaeyeonMarketMessages
+public static class HokhanMarketMessages
 {
     // 한 Embed 설명은 4096자, 한 메시지의 Embed 합계는 6000자 제한이라 여유 있게 나눕니다.
     public const int MaxDescriptionLength = 3500;
 
-    public static IReadOnlyList<Embed> BuildAlertEmbeds(HaeyeonEvaluation evaluation, DateTimeOffset collectedAtUtc, string attribution, string titlePrefix = "")
+    public static IReadOnlyList<Embed> BuildAlertEmbeds(HokhanEvaluation evaluation, DateTimeOffset collectedAtUtc, string attribution, string titlePrefix = "")
     {
         var lines = new List<string>();
         if (evaluation.PriceAlerts.Count > 0)
@@ -221,7 +221,7 @@ public static class HaeyeonMarketMessages
             lines.Add(MarketTrendAlertEvaluator.SectionNote);
         }
 
-        var title = $"{titlePrefix}💹 해연 시세 알림 · {Kst(collectedAtUtc)} 기준";
+        var title = $"{titlePrefix}💹 혹한 시세 알림 · {Kst(collectedAtUtc)} 기준";
         return BuildEmbeds(title, lines, attribution, collectedAtUtc);
     }
 
@@ -230,7 +230,7 @@ public static class HaeyeonMarketMessages
     // 줄 목록을 Discord 글자 수 제한 안의 Embed 여러 개로 나눕니다. 모든 Embed에 출처를 표기합니다.
     public static IReadOnlyList<Embed> BuildEmbeds(string title, IReadOnlyList<string> lines, string attribution, DateTimeOffset timestampUtc)
     {
-        var footer = $"몰리 • 해연 시세 모니터링 • 데이터: {attribution}";
+        var footer = $"몰리 • 혹한 시세 모니터링 • 데이터: {attribution}";
         var chunks = new List<string>();
         var builder = new StringBuilder();
         foreach (var line in lines)

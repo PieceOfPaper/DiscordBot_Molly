@@ -19,7 +19,7 @@ using Molly.Shop;
 using Molly.Unpack;
 using Molly.Crafting;
 using Molly.World;
-using Molly.HaeyeonMarket;
+using Molly.HokhanMarket;
 using Molly.KeywordMarket;
 using Molly.Currency;
 using Molly.Attendance;
@@ -67,7 +67,7 @@ class Program
     public UnpackRepoClient Unpack { get; private set; } = null!;
     // 제작 레시피는 여러 기능이 함께 쓰는 공용 데이터입니다(게임 데이터 저장소).
     public UnpackDataCatalog<CraftingTable> Crafting { get; private set; } = null!;
-    public HaeyeonMarketMonitor HaeyeonMarket { get; private set; } = null!;
+    public HokhanMarketMonitor HokhanMarket { get; private set; } = null!;
     public KeywordMarketMonitor BoxMarket { get; private set; } = null!;
     public KeywordMarketMonitor PackageMarket { get; private set; } = null!;
     // 공식 소식(공지·업데이트·이벤트·에린 노트) 수집·발송. 공식 홈페이지 확인에 실패해도 다른 기능은 정상 동작합니다.
@@ -311,16 +311,16 @@ class Program
             return reward > 0 ? reward : AttendanceService.DefaultReward;
         });
         m_AppToken = appCts.Token;
-        var haeyeonStore = new HaeyeonMarketStore();
+        var haeyeonStore = new HokhanMarketStore();
         await haeyeonStore.InitializeAsync(appCts.Token);
-        HaeyeonMarket = new HaeyeonMarketMonitor(
+        HokhanMarket = new HokhanMarketMonitor(
             // 게임 데이터가 아직 없으면(첫 실행에서 저장소를 읽기 전 등) 빈 목록으로 이번 회차를 실패 처리하고 다시 시도합니다.
-            _ => Task.FromResult(Crafting.Data is { } crafting ? HaeyeonMarketRules.SelectRecipes(crafting) : (IReadOnlyList<CraftingRecipe>)[]),
-            new MobiLifeMarketPriceSource(MobiLife), haeyeonStore, new DiscordHaeyeonAlertSender(m_Client), status: statusTracker);
+            _ => Task.FromResult(Crafting.Data is { } crafting ? HokhanMarketRules.SelectRecipes(crafting) : (IReadOnlyList<CraftingRecipe>)[]),
+            new MobiLifeMarketPriceSource(MobiLife), haeyeonStore, new DiscordHokhanAlertSender(m_Client), status: statusTracker);
         BoxMarket = await CreateKeywordMarketAsync(KeywordMarketRules.Box, statusTracker, appCts.Token);
         PackageMarket = await CreateKeywordMarketAsync(KeywordMarketRules.Package, statusTracker, appCts.Token);
         Status = new MollyStatusService(statusTracker, OfficialNews, MobiEventService.Shared, MobiEventExpireAlert.Storage, MobiLife,
-            HaeyeonMarket, BoxMarket, PackageMarket);
+            HokhanMarket, BoxMarket, PackageMarket);
         try
         {
             try
@@ -357,7 +357,7 @@ class Program
             catch (Exception ex) { Console.WriteLine($"[이벤트] 초기 알림 등록 실패: {ex.Message}"); }
             MobiEventExpireAlert.RunUpdateTask(appCts.Token);
             // 시세가 없으면 즉시, 이후 매 정각 수집합니다. 수집 실패는 로그만 남기고 다른 기능에 영향을 주지 않습니다.
-            _ = HaeyeonMarket.RunAsync(appCts.Token);
+            _ = HokhanMarket.RunAsync(appCts.Token);
             _ = BoxMarket.RunAsync(appCts.Token);
             _ = PackageMarket.RunAsync(appCts.Token);
             // 공식 소식은 10분마다 HTTP로 목록을 확인해 새 글을 DB에 기록하고, 발송 worker가 Discord 연결 상태를 보며 따로 보냅니다.

@@ -3,10 +3,10 @@ using Molly.Unpack;
 
 namespace Molly.Crafting;
 
-// 제작 레시피는 여러 기능이 함께 쓰는 공용 데이터입니다. 기능별 조건(예: 해연 아이템만)은 사용하는 쪽에서 거릅니다.
+// 제작 레시피는 여러 기능이 함께 쓰는 공용 데이터입니다. 기능별 조건(예: 혹한 아이템만)은 사용하는 쪽에서 거릅니다.
 public sealed record CraftingIngredient(string Name, int Quantity);
 
-/// <param name="Name">결과물 이름(거래소 아이템 이름과 같음, 예: 해연의 숏소드ZZ).</param>
+/// <param name="Name">결과물 이름(거래소 아이템 이름과 같음, 예: 혹한의 브로드 소드ZZ).</param>
 /// <param name="Category">제작 분류: 무기·방어구·장신구·도구·음식·데코·아이템.</param>
 /// <param name="Slot">장비 부위(게임 데이터 Equipment.EquipmentType: Weapon·Hat·Top·Bottom·Gloves·Shoes·Accessory·Ring). 장비가 아니면 빈 문자열입니다.</param>
 /// <param name="ArmorType">방어구 재질(중갑·경갑·천옷). 방어구가 아니면 빈 문자열입니다.</param>
@@ -29,7 +29,7 @@ public sealed class CraftingTable
 
 /// <summary>
 /// 게임 데이터 저장소의 CraftingRecipe 시트로 제작 레시피 목록을 만듭니다(관계는 저장소 Docs/SheetRelations.md).
-/// - 제작 화면에 항상 보이는 레시피(DisplayType=Show)만 담습니다. 레시피 아이템을 가져야 보이는 레시피(Consumable, 재료가 절반인 해연 장비 등)·숨김·퀘스트 레시피는 뺍니다.
+/// - 제작 화면에 항상 보이는 레시피(DisplayType=Show)만 담습니다. 레시피 아이템을 가져야 보이는 레시피(Consumable, 재료가 절반인 혹한 장비 등)·숨김·퀘스트 레시피는 뺍니다.
 /// - 결과물은 Equipment·EquipmentTool·Consumable 중 하나이며, 이름은 각 시트의 DisplayName, 재료 이름은 Consumable.DisplayName입니다.
 /// - 같은 결과물을 만드는 레시피가 여럿이면 시트 순서상 첫 레시피만 담습니다(이름이 시세·알림 상태의 키입니다).
 /// - 방어구 재질은 Equipment.MaterialTypeSheetData가 가리키는 EquipmentMaterialType.DisplayName(중갑·경갑·천옷)입니다.

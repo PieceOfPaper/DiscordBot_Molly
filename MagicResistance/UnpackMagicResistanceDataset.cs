@@ -8,16 +8,16 @@ namespace Molly.MagicResistance;
 /// 게임 데이터 저장소의 시트로 마도저항 기준값을 만듭니다(관계는 저장소 Docs/SheetRelations.md).
 /// 마도 압력(ArcanePressure)이 있는 시트는 AbyssDungeon·Raid·BreakthroughDungeon뿐입니다(2026-11-21 기준, Dungeon·Battlefield는 모두 0).
 /// - 어비스: AbyssDungeon의 RequiredArcaneResistance(필요 마도저항)·ArcanePressure(마도 압력), AbyssDungeonGroup.Season으로 시즌,
-///   AbyssDungeonDifficulty의 Raw·HellStep·DisplayName으로 난이도 순서·지옥 단계·이름을 정합니다. 같은 시즌·난이도의 던전끼리 값이 다르면 시트에서 먼저 나온 던전의 값을 씁니다(임시).
-///   열린 시즌·난이도는 AbyssDungeonSchedule(ActiveDungeons[].ActiveDifficulties)로 정합니다.
+///   AbyssDungeonDifficulty의 Raw·HellStep·DisplayName으로 난이도 순서·지옥 단계·이름을 정합니다. 던전 그룹은 공식 시즌 번호(AbyssDungeonGroup.SeasonNumber)로
+///   묶어 '시즌N 어비스'로 담습니다. 열린 시즌·난이도는 AbyssDungeonSchedule(ActiveDungeons[].DungeonGroup·ActiveDifficulties)로 정합니다.
 /// - 레이드: Raid의 기준값, RaidGroup·RaidDifficulty의 DisplayName. 열린 레이드와 가장 높은 난이도는 RaidSchedule(ActiveRaids[].UnlockedRaidDifficulty)로 정합니다.
 /// - 나이트메어 드릴: BreakthroughDungeon의 층(Zone)별 기준값, 시즌 기간은 BreakthroughDungeonSeason.Schedule.
-/// - 해연 장비: Equipment에서 이름이 '해연의 '로 시작하는 장비의 EquipmentArcaneResistance를 따라가
+/// - 혹한 장비: Equipment에서 이름이 '혹한의 '로 시작하는 장비의 EquipmentArcaneResistance를 따라가
 ///   EquipmentArcaneResistance의 MinValue(최초 수치)·MaxValue(최대 수치)를 부위별로 담습니다.
 /// </summary>
 public sealed class UnpackMagicResistanceDataset : IUnpackDataset<MagicResistanceData>
 {
-    public const string HaeyeonPrefix = "해연의 ";
+    public const string HokhanPrefix = "혹한의 ";
     private const string AbyssSeasonPrefix = "Abyss_Season_";
     private static readonly TimeSpan s_Kst = TimeSpan.FromHours(9);
 
@@ -29,8 +29,8 @@ public sealed class UnpackMagicResistanceDataset : IUnpackDataset<MagicResistanc
         var (abyssStages, abyssSchedules) = await ReadAbyssAsync(sheets, ct);
         var (raidStages, raidSchedules) = await ReadRaidAsync(sheets, ct);
         var (drillStages, drillSeasons) = await ReadDrillAsync(sheets, ct);
-        var haeyeon = await ReadHaeyeonAsync(sheets, ct);
-        return new MagicResistanceData(abyssStages, abyssSchedules, raidStages, raidSchedules, drillStages, drillSeasons, haeyeon);
+        var hokhan = await ReadHokhanAsync(sheets, ct);
+        return new MagicResistanceData(abyssStages, abyssSchedules, raidStages, raidSchedules, drillStages, drillSeasons, hokhan);
     }
 
     private static int? AbyssSeason(string text) =>
@@ -64,12 +64,18 @@ public sealed class UnpackMagicResistanceDataset : IUnpackDataset<MagicResistanc
 
     private static async Task<(IReadOnlyList<AbyssStage>, IReadOnlyList<AbyssSchedule>)> ReadAbyssAsync(UnpackSheetFetcher sheets, CancellationToken ct)
     {
+        // 던전 그룹의 데이터 시즌(Abyss_Season_N)과 공식 시즌 번호(SeasonNumber, 없으면 -1 → 0).
+        // 예: 허상의 정박지 등은 Abyss_Season_03·SeasonNumber 2, 해저에 버려진 신전 등은 Abyss_Season_03·SeasonNumber 3.
         var seasons = new Dictionary<string, int>(StringComparer.Ordinal);
+        var seasonNumbers = new Dictionary<string, int>(StringComparer.Ordinal);
         using (var group = await sheets("AbyssDungeonGroup", ct))
         {
             foreach (var row in UnpackSheets.Rows(group))
                 if (UnpackSheets.Reference(row, "Id") is { } id && AbyssSeason(UnpackSheets.Text(row, "Season")) is { } season)
+                {
                     seasons[id] = season;
+                    seasonNumbers[id] = Math.Max(0, (int)(UnpackSheets.Number(row, "SeasonNumber") ?? 0));
+                }
         }
 
         var difficulties = new Dictionary<string, (int Order, int HellStep, string Name)>(StringComparer.Ordinal);
@@ -84,32 +90,42 @@ public sealed class UnpackMagicResistanceDataset : IUnpackDataset<MagicResistanc
             }
         }
 
-        // (시즌, 난이도) → (필요 마도저항, 마도 압력, 처음 본 던전)
-        var values = new Dictionary<(int Season, string Difficulty), (int Required, int Pressure, string Dungeon)>();
+        // 던전 그룹별 난이도 기준값(시트 순서 유지). 같은 그룹의 파티·솔로 행은 먼저 나온 값을 씁니다.
+        var profiles = new Dictionary<string, Dictionary<string, (int Required, int Pressure)>>(StringComparer.Ordinal);
+        var groupOrder = new List<string>();
         using (var dungeon = await sheets("AbyssDungeon", ct))
         {
             foreach (var row in UnpackSheets.Rows(dungeon))
             {
-                if (UnpackSheets.Reference(row, "Id") is not { } id || UnpackSheets.Reference(row, "Difficulty") is not { } difficultyId ||
-                    !difficulties.ContainsKey(difficultyId) || UnpackSheets.Reference(row, "Group") is not { } groupId ||
-                    !seasons.TryGetValue(groupId, out var season))
+                if (UnpackSheets.Reference(row, "Difficulty") is not { } difficultyId || !difficulties.ContainsKey(difficultyId) ||
+                    UnpackSheets.Reference(row, "Group") is not { } groupId || !seasons.ContainsKey(groupId))
                     continue;
                 var (required, pressure) = Values(row);
                 if (required <= 0 && pressure <= 0) continue;
-                // 시즌 3 후반(2026-12-21~)처럼 같은 시즌에 기준이 다른 던전 묶음이 함께 있으면 시트 순서상 먼저 나온 던전의 값을 씁니다.
-                // 묶음별 표시는 아직 정하지 않아, 실패로 보지 않고 기존 던전 기준을 유지하는 임시 처리입니다.
-                values.TryAdd((season, difficultyId), (required, pressure, id));
+                if (!profiles.TryGetValue(groupId, out var profile))
+                {
+                    profiles[groupId] = profile = new Dictionary<string, (int, int)>(StringComparer.Ordinal);
+                    groupOrder.Add(groupId);
+                }
+                profile.TryAdd(difficultyId, (required, pressure));
             }
         }
-        if (!values.Keys.Any(x => difficulties[x.Difficulty].HellStep > 0))
+
+        // 공식 시즌 번호(AbyssDungeonGroup.SeasonNumber)가 같은 던전 그룹끼리 한 어비스로 묶습니다. 같은 난이도의 값이 그룹마다 다르면
+        // 시트에서 먼저 나온 그룹의 값을 씁니다.
+        var stages = new List<AbyssStage>();
+        foreach (var same in groupOrder.GroupBy(x => (Season: seasons[x], SeasonNumber: seasonNumbers[x])))
+        {
+            var merged = new Dictionary<string, (int Required, int Pressure)>(StringComparer.Ordinal);
+            foreach (var groupId in same)
+                foreach (var (difficultyId, value) in profiles[groupId]) merged.TryAdd(difficultyId, value);
+            stages.AddRange(merged.Select(x => new AbyssStage(same.Key.Season, same.Key.SeasonNumber, x.Key, difficulties[x.Key].Name, difficulties[x.Key].Order,
+                difficulties[x.Key].HellStep, x.Value.Required, x.Value.Pressure)));
+        }
+        if (!stages.Any(x => x.HellStep > 0))
             throw new InvalidDataException("AbyssDungeon 시트에 마도저항 기준이 있는 지옥 난이도가 없습니다.");
-        if (values.Values.Any(x => x.Required < 0 || x.Pressure <= 0))
+        if (stages.Any(x => x.RequiredResistance < 0 || x.Pressure <= 0))
             throw new InvalidDataException("어비스 마도 압력이 비어 있는 난이도가 있습니다.");
-        var stages = values
-            .OrderBy(x => x.Key.Season).ThenBy(x => difficulties[x.Key.Difficulty].Order)
-            .Select(x => new AbyssStage(x.Key.Season, x.Key.Difficulty, difficulties[x.Key.Difficulty].Name, difficulties[x.Key.Difficulty].Order,
-                difficulties[x.Key.Difficulty].HellStep, x.Value.Required, x.Value.Pressure))
-            .ToArray();
 
         var schedules = new List<AbyssSchedule>();
         using (var schedule = await sheets("AbyssDungeonSchedule", ct))
@@ -119,16 +135,21 @@ public sealed class UnpackMagicResistanceDataset : IUnpackDataset<MagicResistanc
                 var id = UnpackSheets.Reference(row, "Id") ?? "";
                 if (AbyssSeason(UnpackSheets.Text(row, "Season")) is not { } season) continue;
                 var (start, end) = Period(row, "Time", id);
-                var open = new SortedSet<string>(StringComparer.Ordinal);
+                var open = new SortedSet<AbyssOpen>(Comparer<AbyssOpen>.Create((a, b) =>
+                    a.SeasonNumber != b.SeasonNumber ? a.SeasonNumber.CompareTo(b.SeasonNumber) : string.CompareOrdinal(a.Difficulty, b.Difficulty)));
                 if (row.TryGetProperty("ActiveDungeons", out var dungeons) && dungeons.ValueKind == JsonValueKind.Array)
                     foreach (var active in dungeons.EnumerateArray())
+                    {
+                        // 기준값이 없는 던전 그룹(예전 시즌)은 마도저항을 확인하지 않으므로 넘어갑니다.
+                        if (UnpackSheets.Reference(active, "DungeonGroup") is not { } groupId || !profiles.ContainsKey(groupId)) continue;
                         foreach (var name in UnpackSheets.Text(active, "ActiveDifficulties").Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
-                            open.Add(name);
+                            open.Add(new AbyssOpen(seasonNumbers[groupId], name));
+                    }
                 schedules.Add(new AbyssSchedule(start, end, season, open.ToArray()));
             }
         }
         if (schedules.Count == 0) throw new InvalidDataException("AbyssDungeonSchedule 시트에 어비스 일정이 없습니다.");
-        return (stages, schedules.OrderBy(x => x.Start).ToArray());
+        return (stages.OrderBy(x => x.Season).ThenBy(x => x.SeasonNumber).ThenBy(x => x.Order).ToArray(), schedules.OrderBy(x => x.Start).ToArray());
     }
 
     private static async Task<(IReadOnlyList<RaidStage>, IReadOnlyList<RaidSchedule>)> ReadRaidAsync(UnpackSheetFetcher sheets, CancellationToken ct)
@@ -216,28 +237,28 @@ public sealed class UnpackMagicResistanceDataset : IUnpackDataset<MagicResistanc
     }
 
 
-    private static async Task<IReadOnlyDictionary<ArcaneEquipmentPart, EquipmentResistanceRange>> ReadHaeyeonAsync(UnpackSheetFetcher sheets, CancellationToken ct)
+    private static async Task<IReadOnlyDictionary<ArcaneEquipmentPart, EquipmentResistanceRange>> ReadHokhanAsync(UnpackSheetFetcher sheets, CancellationToken ct)
     {
         var references = new Dictionary<ArcaneEquipmentPart, (string Resistance, string Equipment)>();
         using (var equipment = await sheets("Equipment", ct))
         {
             foreach (var row in UnpackSheets.Rows(equipment))
             {
-                if (!UnpackSheets.Text(row, "DisplayName").StartsWith(HaeyeonPrefix, StringComparison.Ordinal)) continue;
+                if (!UnpackSheets.Text(row, "DisplayName").StartsWith(HokhanPrefix, StringComparison.Ordinal)) continue;
                 if (PartOf(UnpackSheets.Text(row, "EquipmentType")) is not { } part) continue;
                 var id = UnpackSheets.Reference(row, "Id") ?? "";
                 if (UnpackSheets.Reference(row, "EquipmentArcaneResistance") is not { } resistance)
-                    throw new InvalidDataException($"해연 장비 {id}에 마도저항 정보가 없습니다.");
+                    throw new InvalidDataException($"혹한 장비 {id}에 마도저항 정보가 없습니다.");
                 if (references.TryGetValue(part, out var existing))
                 {
                     if (existing.Resistance != resistance)
-                        throw new InvalidDataException($"해연 {part} 장비의 마도저항 기준이 서로 다릅니다({existing.Equipment} {existing.Resistance}, {id} {resistance}).");
+                        throw new InvalidDataException($"혹한 {part} 장비의 마도저항 기준이 서로 다릅니다({existing.Equipment} {existing.Resistance}, {id} {resistance}).");
                 }
                 else references[part] = (resistance, id);
             }
         }
         foreach (var part in Enum.GetValues<ArcaneEquipmentPart>())
-            if (!references.ContainsKey(part)) throw new InvalidDataException($"해연 {part} 장비를 Equipment 시트에서 찾지 못했습니다.");
+            if (!references.ContainsKey(part)) throw new InvalidDataException($"혹한 {part} 장비를 Equipment 시트에서 찾지 못했습니다.");
 
         var ranges = new Dictionary<string, EquipmentResistanceRange>(StringComparer.Ordinal);
         var wanted = references.Values.Select(x => x.Resistance).ToHashSet(StringComparer.Ordinal);
@@ -278,6 +299,7 @@ public sealed class UnpackMagicResistanceDataset : IUnpackDataset<MagicResistanc
         {
             writer.WriteStartObject();
             writer.WriteNumber("season", x.Season);
+            writer.WriteNumber("seasonNumber", x.SeasonNumber);
             writer.WriteString("difficulty", x.Difficulty);
             writer.WriteString("name", x.Name);
             writer.WriteNumber("order", x.Order);
@@ -293,8 +315,14 @@ public sealed class UnpackMagicResistanceDataset : IUnpackDataset<MagicResistanc
             writer.WriteStartObject();
             WritePeriod(writer, x.Start, x.End);
             writer.WriteNumber("season", x.Season);
-            writer.WriteStartArray("difficulties");
-            foreach (var d in x.Difficulties) writer.WriteStringValue(d);
+            writer.WriteStartArray("open");
+            foreach (var d in x.Open)
+            {
+                writer.WriteStartObject();
+                writer.WriteNumber("seasonNumber", d.SeasonNumber);
+                writer.WriteString("difficulty", d.Difficulty);
+                writer.WriteEndObject();
+            }
             writer.WriteEndArray();
             writer.WriteEndObject();
         }
@@ -350,8 +378,8 @@ public sealed class UnpackMagicResistanceDataset : IUnpackDataset<MagicResistanc
             writer.WriteEndObject();
         }
         writer.WriteEndArray();
-        writer.WriteStartObject("haeyeon");
-        foreach (var (part, range) in data.HaeyeonEquipment.OrderBy(x => x.Key))
+        writer.WriteStartObject("hokhan");
+        foreach (var (part, range) in data.HokhanEquipment.OrderBy(x => x.Key))
         {
             writer.WriteStartObject(part.ToString());
             writer.WriteNumber("initial", range.Initial);
@@ -370,34 +398,35 @@ public sealed class UnpackMagicResistanceDataset : IUnpackDataset<MagicResistanc
 
     public MagicResistanceData Read(JsonElement data)
     {
-        // 예전 캐시(지옥 난이도만 담던 형식)에는 abyssStages가 없어 GetProperty가 실패하고, 보관소가 캐시를 버리고 새로 만듭니다.
+        // 예전 캐시(지옥 난이도만 담던 형식, 시즌 번호가 없던 형식, 해연 장비 형식)는 GetProperty가 실패하고, 보관소가 캐시를 버리고 새로 만듭니다.
         static string S(JsonElement x, string name) => x.GetProperty(name).GetString()!;
         static int I(JsonElement x, string name) => x.GetProperty(name).GetInt32();
         static DateTimeOffset T(JsonElement x, string name) => x.GetProperty(name).GetDateTimeOffset();
         IReadOnlyList<TItem> List<TItem>(string name, Func<JsonElement, TItem> read) => data.GetProperty(name).EnumerateArray().Select(read).ToArray();
 
-        var abyssStages = List("abyssStages", x => new AbyssStage(I(x, "season"), S(x, "difficulty"), S(x, "name"), I(x, "order"), I(x, "hellStep"), I(x, "required"), I(x, "pressure")));
+        var abyssStages = List("abyssStages", x => new AbyssStage(I(x, "season"), I(x, "seasonNumber"), S(x, "difficulty"), S(x, "name"), I(x, "order"), I(x, "hellStep"), I(x, "required"), I(x, "pressure")));
         var abyssSchedules = List("abyssSchedules", x => new AbyssSchedule(T(x, "start"), T(x, "end"), I(x, "season"),
-            x.GetProperty("difficulties").EnumerateArray().Select(d => d.GetString()!).ToArray()));
+            x.GetProperty("open").EnumerateArray().Select(d => new AbyssOpen(I(d, "seasonNumber"), S(d, "difficulty"))).ToArray()));
         var raidStages = List("raidStages", x => new RaidStage(S(x, "group"), S(x, "groupName"), S(x, "difficulty"), S(x, "difficultyName"), I(x, "required"), I(x, "pressure")));
         var raidSchedules = List("raidSchedules", x => new RaidSchedule(T(x, "start"), T(x, "end"),
             x.GetProperty("raids").EnumerateArray().Select(r => new RaidUnlock(S(r, "group"), S(r, "difficulty"))).ToArray()));
         var drillStages = List("drillStages", x => new DrillStage(S(x, "season"), I(x, "zone"), S(x, "name"), I(x, "required"), I(x, "pressure")));
         var drillSeasons = List("drillSeasons", x => new DrillSeason(S(x, "season"), T(x, "start"), T(x, "end")));
-        var haeyeon = data.GetProperty("haeyeon").EnumerateObject().ToDictionary(
+        var hokhan = data.GetProperty("hokhan").EnumerateObject().ToDictionary(
             x => Enum.Parse<ArcaneEquipmentPart>(x.Name),
             x => new EquipmentResistanceRange(x.Value.GetProperty("initial").GetInt32(), x.Value.GetProperty("max").GetInt32()));
         if (!abyssStages.Any(x => x.HellStep > 0) || abyssSchedules.Count == 0) throw new InvalidDataException("캐시에 어비스 마도저항 기준이 없습니다.");
         if (raidSchedules.Count == 0 || drillSeasons.Count == 0) throw new InvalidDataException("캐시에 레이드·나이트메어 드릴 일정이 없습니다.");
-        if (Enum.GetValues<ArcaneEquipmentPart>().Any(x => !haeyeon.ContainsKey(x))) throw new InvalidDataException("캐시에 해연 장비 마도저항이 빠져 있습니다.");
-        return new MagicResistanceData(abyssStages, abyssSchedules, raidStages, raidSchedules, drillStages, drillSeasons, haeyeon);
+        if (Enum.GetValues<ArcaneEquipmentPart>().Any(x => !hokhan.ContainsKey(x))) throw new InvalidDataException("캐시에 혹한 장비 마도저항이 빠져 있습니다.");
+        return new MagicResistanceData(abyssStages, abyssSchedules, raidStages, raidSchedules, drillStages, drillSeasons, hokhan);
     }
 
     public string Describe(MagicResistanceData data)
     {
         var now = MagicPressureLineup.At(data, DateTimeOffset.UtcNow);
-        return $"지금 파밍 {now.Farming.Count}개({string.Join(", ", now.Farming.Select(x => x.Name))}), {now.AbyssName} 지옥 {now.AbyssHell.Count}단계, " +
-               $"나이트메어 드릴 {now.Drill.Count}층, 해연 장비 " +
-               string.Join(" · ", data.HaeyeonEquipment.OrderBy(x => x.Key).Select(x => $"{x.Key} {x.Value.Initial}~{x.Value.Max}"));
+        return $"지금 파밍 {now.Farming.Count}개({string.Join(", ", now.Farming.Select(x => x.Name))}), " +
+               string.Concat(now.AbyssHell.Select(x => $"{x.AbyssName} 지옥 {x.Stages.Count}단계, ")) +
+               $"나이트메어 드릴 {now.Drill.Count}층, 혹한 장비 " +
+               string.Join(" · ", data.HokhanEquipment.OrderBy(x => x.Key).Select(x => $"{x.Key} {x.Value.Initial}~{x.Value.Max}"));
     }
 }

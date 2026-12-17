@@ -26,7 +26,8 @@ public static class StatusJobs
     public static string News(NewsBoard board) => "news:" + board.Id;
     public const string EventList = "event_list";
     public static string Market(string monitorId) => "market:" + monitorId;
-    public const string HaeyeonMonitorId = "haeyeon";
+    // 시즌 2(해연) 때 정한 값입니다. 저장된 수집·전송 상태를 이어 쓰려고 혹한으로 바뀐 뒤에도 그대로 둡니다.
+    public const string HokhanMonitorId = "haeyeon";
 
     /// <summary>공식 소식: 확인을 마치고 Interval 뒤 다시 확인한다. 실패해도 다음 주기에 다시 확인하므로 한 주기 지연까지 허용한다.</summary>
     public static readonly JobSchedule NewsSchedule = new(

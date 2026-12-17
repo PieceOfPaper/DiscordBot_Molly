@@ -1,4 +1,4 @@
-using Molly.HaeyeonMarket;
+using Molly.HokhanMarket;
 using Molly.KeywordMarket;
 using Molly.Market;
 
@@ -30,9 +30,9 @@ internal static class MarketTrendTests
 
         StepTests();
 
-        // 해연 알림 메시지: 시세 변동 줄에는 즉시 판정 이모지를 붙이지 않고, 확정 흐름 구역만 안내
-        var haeyeon = new HaeyeonEvaluation(
-            [new PriceChangeAlert("해연의 숏소드ZZ", true, 1000, 800)], [],
+        // 혹한 알림 메시지: 시세 변동 줄에는 즉시 판정 이모지를 붙이지 않고, 확정 흐름 구역만 안내
+        var haeyeon = new HokhanEvaluation(
+            [new PriceChangeAlert("혹한의 숏소드ZZ", true, 1000, 800)], [],
             new Dictionary<string, ItemPriceState>(), new Dictionary<string, CraftState>(), [], [])
             {
                 TrendAlerts =
@@ -41,14 +41,14 @@ internal static class MarketTrendTests
                     new MarketTrendFlowAlert(P(2, 5, -10) with { Name = "특급 목재", MinPrice = 90 }, MarketTrendFlow.Up, MarketTrendFlow.Down),
                 ],
             };
-        var haeyeonText = HaeyeonMarketMessages.BuildAlertEmbeds(haeyeon, s_Now, "모비라이프 제공")[0].Description;
-        Assert(haeyeon.HasAlerts && haeyeonText.Contains("해연의 숏소드ZZ 1,000 → 800 (-20.0%)\n") &&
+        var haeyeonText = HokhanMarketMessages.BuildAlertEmbeds(haeyeon, s_Now, "모비라이프 제공")[0].Description;
+        Assert(haeyeon.HasAlerts && haeyeonText.Contains("혹한의 숏소드ZZ 1,000 → 800 (-20.0%)\n") &&
                haeyeonText.Contains("**🔀 상승·하락 흐름**\n📈 백금강괴 · 120 · 상승 흐름\n📉 특급 목재 · 90 · 상승 → 하락 흐름") &&
                haeyeonText.EndsWith(MarketTrendAlertEvaluator.SectionNote) && !haeyeonText.Contains("⏫") && !haeyeonText.Contains(MarketTrendEvaluator.Legend[0]),
-            "해연 알림은 시세 변동 줄에 가능성 이모지·범례를 붙이지 않고, 확정된 흐름만 새 흐름·방향 전환으로 안내");
-        var plain = new HaeyeonEvaluation([new PriceChangeAlert("해연의 숏소드ZZ", true, 1000, 800)], [],
+            "혹한 알림은 시세 변동 줄에 가능성 이모지·범례를 붙이지 않고, 확정된 흐름만 새 흐름·방향 전환으로 안내");
+        var plain = new HokhanEvaluation([new PriceChangeAlert("혹한의 숏소드ZZ", true, 1000, 800)], [],
             new Dictionary<string, ItemPriceState>(), new Dictionary<string, CraftState>(), [], []);
-        Assert(!HaeyeonMarketMessages.BuildAlertEmbeds(plain, s_Now, "모비라이프 제공")[0].Description.Contains("-# "),
+        Assert(!HokhanMarketMessages.BuildAlertEmbeds(plain, s_Now, "모비라이프 제공")[0].Description.Contains("-# "),
             "확정 흐름이 없는 알림에는 안내 문구를 붙이지 않음");
 
         // 조회 화면 적용
@@ -57,16 +57,16 @@ internal static class MarketTrendTests
             "/상자시세·/패키지시세 목록에 변화 이모지만 붙이고 목록 아래에 범례를 붙임. 판정하지 않으면 기존 줄 그대로");
         Assert(KeywordMarketMessages.BuildPriceLines([P(0, 0, 0)]).SequenceEqual(["보물 상자 · **1,000** (매물 100개)"]),
             "변화 이모지가 하나도 없으면 범례를 붙이지 않음");
-        var recipes = HaeyeonMarketRules.SelectRecipes(new Molly.Crafting.CraftingTable(
-            [new("해연의 숏소드ZZ", [new("백금강괴", 5)], "무기", "Weapon")]));
+        var recipes = HokhanMarketRules.SelectRecipes(new Molly.Crafting.CraftingTable(
+            [new("혹한의 숏소드ZZ", [new("백금강괴", 5)], "무기", "Weapon")]));
         var prices = new Dictionary<string, MarketPrice>
         {
-            ["해연의 숏소드ZZ"] = P(3, 4, -1) with { Name = "해연의 숏소드ZZ" },
+            ["혹한의 숏소드ZZ"] = P(3, 4, -1) with { Name = "혹한의 숏소드ZZ" },
             ["백금강괴"] = P(0.5m, -3, 1) with { Name = "백금강괴", MinPrice = 100 },
         };
-        Assert(HaeyeonMarketReport.BuildLines(HaeyeonPriceView.Weapons, recipes, prices).SequenceEqual(["해연의 숏소드ZZ · **1,000** (매물 100개) · 📈⏫", "", .. MarketTrendEvaluator.Legend]) &&
-               HaeyeonMarketReport.BuildLines(HaeyeonPriceView.Materials, recipes, prices).Last() == "백금강괴 · **100** (매물 100개)",
-            "/해연시세 아이템·재료 목록에 같은 판정기로 변화 이모지를 붙이고, 이모지가 없는 목록에는 범례를 붙이지 않음");
+        Assert(HokhanMarketReport.BuildLines(HokhanPriceView.Weapons, recipes, prices).SequenceEqual(["혹한의 숏소드ZZ · **1,000** (매물 100개) · 📈⏫", "", .. MarketTrendEvaluator.Legend]) &&
+               HokhanMarketReport.BuildLines(HokhanPriceView.Materials, recipes, prices).Last() == "백금강괴 · **100** (매물 100개)",
+            "/혹한시세 아이템·재료 목록에 같은 판정기로 변화 이모지를 붙이고, 이모지가 없는 목록에는 범례를 붙이지 않음");
     }
 
     // 추세 알림 연속 확인(3회) 규칙. 정각 회차마다 방향만 비교합니다.
