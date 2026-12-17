@@ -8,7 +8,7 @@ namespace Molly.MagicResistance;
 /// 게임 데이터 저장소의 시트로 마도저항 기준값을 만듭니다(관계는 저장소 Docs/SheetRelations.md).
 /// 마도 압력(ArcanePressure)이 있는 시트는 AbyssDungeon·Raid·BreakthroughDungeon뿐입니다(2026-11-21 기준, Dungeon·Battlefield는 모두 0).
 /// - 어비스: AbyssDungeon의 RequiredArcaneResistance(필요 마도저항)·ArcanePressure(마도 압력), AbyssDungeonGroup.Season으로 시즌,
-///   AbyssDungeonDifficulty의 Raw·HellStep·DisplayName으로 난이도 순서·지옥 단계·이름을 정합니다. 같은 시즌·난이도의 던전끼리 값이 다르면 검증 실패입니다.
+///   AbyssDungeonDifficulty의 Raw·HellStep·DisplayName으로 난이도 순서·지옥 단계·이름을 정합니다. 같은 시즌·난이도의 던전끼리 값이 다르면 시트에서 먼저 나온 던전의 값을 씁니다(임시).
 ///   열린 시즌·난이도는 AbyssDungeonSchedule(ActiveDungeons[].ActiveDifficulties)로 정합니다.
 /// - 레이드: Raid의 기준값, RaidGroup·RaidDifficulty의 DisplayName. 열린 레이드와 가장 높은 난이도는 RaidSchedule(ActiveRaids[].UnlockedRaidDifficulty)로 정합니다.
 /// - 나이트메어 드릴: BreakthroughDungeon의 층(Zone)별 기준값, 시즌 기간은 BreakthroughDungeonSeason.Schedule.
@@ -96,13 +96,9 @@ public sealed class UnpackMagicResistanceDataset : IUnpackDataset<MagicResistanc
                     continue;
                 var (required, pressure) = Values(row);
                 if (required <= 0 && pressure <= 0) continue;
-                if (values.TryGetValue((season, difficultyId), out var existing))
-                {
-                    if (existing.Required != required || existing.Pressure != pressure)
-                        throw new InvalidDataException($"어비스 시즌 {season} {difficultyId}의 마도저항 기준이 던전마다 다릅니다" +
-                                                       $"({existing.Dungeon} {existing.Required}/{existing.Pressure}, {id} {required}/{pressure}).");
-                }
-                else values[(season, difficultyId)] = (required, pressure, id);
+                // 시즌 3 후반(2026-12-21~)처럼 같은 시즌에 기준이 다른 던전 묶음이 함께 있으면 시트 순서상 먼저 나온 던전의 값을 씁니다.
+                // 묶음별 표시는 아직 정하지 않아, 실패로 보지 않고 기존 던전 기준을 유지하는 임시 처리입니다.
+                values.TryAdd((season, difficultyId), (required, pressure, id));
             }
         }
         if (!values.Keys.Any(x => difficulties[x.Difficulty].HellStep > 0))

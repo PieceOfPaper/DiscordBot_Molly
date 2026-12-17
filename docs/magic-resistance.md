@@ -62,7 +62,7 @@
 - 위 표는 기획 당시 공지로 확인한 값이다. 지금은 게임 데이터 저장소([연동 문서](unpack-repo.md))의 값을 쓰며, 2026-10-31 저장소 기준 네 난이도 모두 위 표와 같다(지옥1의 3,500/4,400도 게임 데이터로 확인).
   - `AbyssDungeon.RequiredArcaneResistance`(필요 마도저항)·`ArcanePressure`(마도 압력), `AbyssDungeonGroup.Season`(시즌), `AbyssDungeonDifficulty.Raw`·`HellStep`·`DisplayName`(난이도 순서·지옥 단계·이름)
   - 레이드: `Raid.RequiredArcaneResistance`·`ArcanePressure`, `RaidGroup.DisplayName`(레이드 이름), `RaidDifficulty.DisplayName`(난이도 이름). 나이트메어 드릴: `BreakthroughDungeon.Zone`(층)·`RequiredArcaneResistance`·`ArcanePressure`, `BreakthroughDungeonSeason`(시즌). 공식 공지로 따로 확인하지 않고 게임 데이터 값을 쓴다.
-  - 어비스 시즌은 일정(`AbyssDungeonSchedule.Season`)으로 정한다(현재 `Abyss_Season_03` = 룬다). 같은 시즌·난이도의 던전끼리 값이 다르면 검증 실패로 보고 마지막 정상 데이터를 유지한다.
+  - 어비스 시즌은 일정(`AbyssDungeonSchedule.Season`)으로 정한다(현재 `Abyss_Season_03` = 룬다). 같은 시즌·난이도의 던전끼리 값이 다르면 시트에서 먼저 나온 던전의 값을 쓴다(임시 처리, 2026-12-17). 2026-12-21부터 시즌 3에 기준이 더 높은 던전 묶음(해저에 버려진 신전·환영의 닻·진홍의 요람, 예: 지옥1 6,200/7,200)이 열리는데, 묶음별 표시는 아직 정하지 않아 지금은 기존 던전(허상의 정박지 등)의 값만 보인다.
   - 게임 데이터에 시즌 이름이 없어 알려진 시즌만 이름을 붙인다(3 = `룬다 어비스`, 그 밖은 `어비스 시즌 N`).
   - 새 지옥 난이도·레이드·드릴 층에 기준값이 생기고 일정에서 열리면 코드 수정 없이 결과에 추가된다.
 - 데이터가 하나도 없으면(캐시 없음 + 저장소 접근 실패) `UnpackDataMessages.NoData("마도저항")`으로 응답한다.

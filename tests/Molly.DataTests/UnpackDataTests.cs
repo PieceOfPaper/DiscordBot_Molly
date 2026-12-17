@@ -222,7 +222,9 @@ internal static class UnpackDataTests
         {
             ["AbyssDungeon"] = s_Sheets["AbyssDungeon"].Replace("""CaveofMadness","Difficulty":"Hell_1","RequiredArcaneResistance":3500""", """CaveofMadness","Difficulty":"Hell_1","RequiredArcaneResistance":3600"""),
         };
-        await AssertThrowsAsync<InvalidDataException>(() => dataset.BuildAsync(Fetcher(conflict), default), "같은 시즌·난이도의 기준값이 던전마다 다르면 검증 실패");
+        var conflicted = await dataset.BuildAsync(Fetcher(conflict), default);
+        Assert(conflicted.AbyssStages.Single(x => x.Season == 3 && x.Name == "지옥1") is { RequiredResistance: 3_500, Pressure: 4_400 },
+            "같은 시즌·난이도의 기준값이 던전마다 다르면 실패하지 않고 시트에서 먼저 나온 던전의 값을 씀");
         var badZone = new Dictionary<string, string>(s_Sheets) { ["RaidSchedule"] = s_Sheets["RaidSchedule"].Replace("\"Item1\":\"UTC\"", "\"Item1\":\"PST\"") };
         await AssertThrowsAsync<InvalidDataException>(() => dataset.BuildAsync(Fetcher(badZone), default), "모르는 일정 시간대는 검증 실패");
         var noRing = new Dictionary<string, string>(s_Sheets) { ["Equipment"] = s_Sheets["Equipment"].Replace("해연의 페리도트 링", "잔영의 페리도트 링") };
