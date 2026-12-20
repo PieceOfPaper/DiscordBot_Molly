@@ -50,6 +50,8 @@ public sealed class HokhanMarketMonitor
 
     public HokhanMarketStore Store { get; }
     public string Attribution => m_Source.Attribution;
+    // 아이템 상세 페이지 주소(없으면 null). 조회·테스트 메시지의 아이템 링크에 씁니다.
+    public string? ItemUrl(long kindId) => m_Source.ItemUrl(kindId);
 
     public static DateTimeOffset NextHourUtc(DateTimeOffset nowUtc) => MarketSchedule.NextHourUtc(nowUtc);
 
@@ -158,7 +160,7 @@ public sealed class HokhanMarketMonitor
             if (!evaluation.HasAlerts) continue;
             try
             {
-                await m_Sender.SendAsync(channel, HokhanMarketMessages.BuildAlertEmbeds(evaluation, collectedAt, m_Source.Attribution), ct).ConfigureAwait(false);
+                await m_Sender.SendAsync(channel, HokhanMarketMessages.BuildAlertEmbeds(evaluation, collectedAt, m_Source.Attribution, itemUrl: m_Source.ItemUrl), ct).ConfigureAwait(false);
                 sent++;
                 if (m_Status is not null)
                     await m_Status.RecordDeliveryAsync(channel.GuildId, StatusAlerts.Market(StatusJobs.HokhanMonitorId), channel.ChannelId, true).ConfigureAwait(false);
@@ -186,7 +188,9 @@ public static class HokhanMarketMessages
     // 한 Embed 설명은 4096자, 한 메시지의 Embed 합계는 6000자 제한이라 여유 있게 나눕니다.
     public const int MaxDescriptionLength = 3500;
 
-    public static IReadOnlyList<Embed> BuildAlertEmbeds(HokhanEvaluation evaluation, DateTimeOffset collectedAtUtc, string attribution, string titlePrefix = "")
+    // itemUrl이 있으면 아이템 이름을 상세 페이지 링크로 만듭니다(IMarketPriceSource.ItemUrl).
+    public static IReadOnlyList<Embed> BuildAlertEmbeds(HokhanEvaluation evaluation, DateTimeOffset collectedAtUtc, string attribution, string titlePrefix = "",
+        Func<long, string?>? itemUrl = null)
     {
         var lines = new List<string>();
         if (evaluation.PriceAlerts.Count > 0)
@@ -196,7 +200,7 @@ public static class HokhanMarketMessages
             {
                 var icon = alert.ChangeRate > 0 ? "📈" : "📉";
                 var kind = alert.IsProduct ? "제작품" : "재료";
-                lines.Add($"{icon} [{kind}] {alert.Name} {Price(alert.BaselinePrice)} → {Price(alert.CurrentPrice)} ({Percent(alert.ChangeRate)})");
+                lines.Add($"{icon} [{kind}] {MarketItemLink.Name(alert.Name, alert.KindId, itemUrl)} {Price(alert.BaselinePrice)} → {Price(alert.CurrentPrice)} ({Percent(alert.ChangeRate)})");
             }
         }
         if (evaluation.CraftAlerts.Count > 0)
@@ -205,9 +209,10 @@ public static class HokhanMarketMessages
             lines.Add("**⚒️ 제작·구매 유불리 변동**");
             foreach (var alert in evaluation.CraftAlerts.OrderBy(x => x.Advantage).ThenBy(x => x.ProductName, StringComparer.Ordinal))
             {
+                var name = MarketItemLink.Name(alert.ProductName, alert.KindId, itemUrl);
                 var text = alert.Advantage == CraftAdvantage.Craft
-                    ? $"⚒️ {alert.ProductName}: 이제 **재료를 사서 제작**하는 쪽이 저렴해요"
-                    : $"🛒 {alert.ProductName}: 이제 **완제품을 사는** 쪽이 저렴해요";
+                    ? $"⚒️ {name}: 이제 **재료를 사서 제작**하는 쪽이 저렴해요"
+                    : $"🛒 {name}: 이제 **완제품을 사는** 쪽이 저렴해요";
                 lines.Add($"{text} · 완제품 {Price(alert.ProductPrice)} / 재료 합계 {Price(alert.MaterialCost)} (완제품이 {Percent(alert.PremiumRate)})");
             }
         }
@@ -217,7 +222,7 @@ public static class HokhanMarketMessages
             if (lines.Count > 0) lines.Add("");
             lines.Add(MarketTrendAlertEvaluator.SectionTitle);
             foreach (var alert in evaluation.TrendAlerts.OrderBy(x => x.Name, StringComparer.Ordinal))
-                lines.Add(MarketTrendAlertEvaluator.Line(alert, Price));
+                lines.Add(MarketTrendAlertEvaluator.Line(alert, Price, itemUrl));
             lines.Add(MarketTrendAlertEvaluator.SectionNote);
         }
 

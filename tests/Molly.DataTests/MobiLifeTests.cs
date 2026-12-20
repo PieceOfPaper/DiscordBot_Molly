@@ -115,6 +115,9 @@ internal static class MobiLifeTests
         var footer = new EmbedBuilder().WithFooter("몰리").WithMobiLifeAttribution().WithMobiLifeAttribution().Footer.Text;
         Assert(footer == "몰리 • " + MobiLifeAttribution.FooterText && footer.Contains("모비라이프 제공"), "Embed 푸터에 '모비라이프 제공' 출처를 한 번만 표기");
         Assert(MobiLifeAttribution.AppendTo("시세 ").EndsWith("모비라이프 제공 · mabimobi.life"), "텍스트 메시지에 출처 표기");
+        Assert(MobiLifeAttribution.MarketItemUrl(281489497050948) == "https://mabimobi.life/market?item=281489497050948" &&
+               MobiLifeAttribution.MarketItemUrl(0) is null && new MobiLifeMarketPriceSource(Create(ok)).ItemUrl(281489497050948) == "https://mabimobi.life/market?item=281489497050948",
+            "아이템 링크는 kind_id로 모비라이프 거래소 상세 페이지 주소를 만들고, kind_id가 없으면 만들지 않음");
     }
 
     private static HttpResponseMessage Json(HttpStatusCode code, string body) =>

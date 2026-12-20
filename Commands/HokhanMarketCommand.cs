@@ -159,7 +159,7 @@ public class HokhanMarketCommand : InteractionModuleBase<SocketInteractionContex
         var note = evaluation.PriceAlerts.Count > 0
             ? "🧪 알림 테스트예요. 현재시세는 마지막 저장 값이고, 과거시세는 알림 기준을 넘도록 만든 가상 값이에요."
             : "🧪 알림 테스트예요. 마지막 저장 시세로 계산한 현재 유불리를 전환 알림 형식으로 보여드려요.";
-        var embeds = HokhanMarketMessages.BuildAlertEmbeds(evaluation, latest.CollectedAtUtc, monitor.Attribution, "[테스트] ");
+        var embeds = HokhanMarketMessages.BuildAlertEmbeds(evaluation, latest.CollectedAtUtc, monitor.Attribution, "[테스트] ", monitor.ItemUrl);
         await FollowupAsync(note, embed: embeds[0]);
         foreach (var embed in embeds.Skip(1))
             await FollowupAsync(embed: embed);
@@ -217,7 +217,7 @@ public class HokhanMarketCommand : InteractionModuleBase<SocketInteractionContex
             return;
         }
 
-        var lines = HokhanMarketReport.BuildLines(view.Value, recipes, latest.Prices);
+        var lines = HokhanMarketReport.BuildLines(view.Value, recipes, latest.Prices, monitor.ItemUrl);
         var title = $"{HokhanMarketReport.Title(view.Value)} · {HokhanMarketMessages.Kst(latest.CollectedAtUtc)} 기준 {count}개";
         var embeds = HokhanMarketMessages.BuildEmbeds(title, lines, monitor.Attribution, latest.CollectedAtUtc);
         foreach (var embed in embeds)

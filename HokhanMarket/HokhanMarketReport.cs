@@ -47,14 +47,20 @@ public static class HokhanMarketReport
         ProductFilter(view) is { } filter ? (filter.ArmorType.Length > 0 ? $"{filter.ArmorType} {filter.Category}" : filter.Category) : "";
 
     // 아이템·재료 목록에 변화 이모지가 하나라도 붙으면 목록 아래에 범례를 붙입니다.
-    public static IReadOnlyList<string> BuildLines(HokhanPriceView view, IReadOnlyList<CraftingRecipe> recipes, IReadOnlyDictionary<string, MarketPrice> prices) => view switch
+    // itemUrl이 있으면 시세가 저장된 아이템·재료 이름을 상세 페이지 링크로 만듭니다(IMarketPriceSource.ItemUrl).
+    public static IReadOnlyList<string> BuildLines(HokhanPriceView view, IReadOnlyList<CraftingRecipe> recipes, IReadOnlyDictionary<string, MarketPrice> prices,
+        Func<long, string?>? itemUrl = null) => view switch
     {
-        HokhanPriceView.Materials => MarketTrendEvaluator.AppendLegend(MaterialLines(recipes, prices), Shown(MaterialNames(recipes), prices)),
-        HokhanPriceView.ProductTotals => recipes.Select(x => TotalLine(x, prices)).ToArray(),
+        HokhanPriceView.Materials => MarketTrendEvaluator.AppendLegend(MaterialLines(recipes, prices, itemUrl), Shown(MaterialNames(recipes), prices)),
+        HokhanPriceView.ProductTotals => recipes.Select(x => TotalLine(x, prices, itemUrl)).ToArray(),
         _ => MarketTrendEvaluator.AppendLegend(
-            ProductsOf(view, recipes).Select(x => $"{x.Name} · {PriceText(prices, x.Name)}").ToArray(),
+            ProductsOf(view, recipes).Select(x => $"{Link(x.Name, prices, itemUrl)} · {PriceText(prices, x.Name)}").ToArray(),
             Shown(ProductsOf(view, recipes).Select(x => x.Name), prices)),
     };
+
+    // 저장된 시세가 없는 이름(무가치 재료 등)은 kind_id를 몰라 링크 없이 둡니다.
+    private static string Link(string name, IReadOnlyDictionary<string, MarketPrice> prices, Func<long, string?>? itemUrl) =>
+        prices.TryGetValue(name, out var price) ? MarketItemLink.Name(name, price.KindId, itemUrl) : name;
 
     private static IEnumerable<MarketPrice> Shown(IEnumerable<string> names, IReadOnlyDictionary<string, MarketPrice> prices) =>
         names.Where(x => !HokhanMarketRules.WorthlessMaterials.Contains(x)).Select(x => prices.GetValueOrDefault(x)).OfType<MarketPrice>();
@@ -83,7 +89,7 @@ public static class HokhanMarketReport
         recipes.SelectMany(x => x.Ingredients).Select(x => x.Name).Distinct(StringComparer.Ordinal).ToArray();
 
     // 분류별 머리글 아래에 시트 순서대로 재료를 나열하고, 재료가 없는 분류는 생략합니다.
-    private static IReadOnlyList<string> MaterialLines(IReadOnlyList<CraftingRecipe> recipes, IReadOnlyDictionary<string, MarketPrice> prices)
+    private static IReadOnlyList<string> MaterialLines(IReadOnlyList<CraftingRecipe> recipes, IReadOnlyDictionary<string, MarketPrice> prices, Func<long, string?>? itemUrl)
     {
         var lines = new List<string>();
         var names = MaterialNames(recipes);
@@ -95,7 +101,7 @@ public static class HokhanMarketReport
             lines.Add($"**[{category}]**");
             lines.AddRange(group.Select(name => HokhanMarketRules.WorthlessMaterials.Contains(name)
                 ? $"{name} · 0 (무가치 재료, 조회하지 않음)"
-                : $"{name} · {PriceText(prices, name)}"));
+                : $"{Link(name, prices, itemUrl)} · {PriceText(prices, name)}"));
         }
         return lines;
     }
@@ -115,15 +121,16 @@ public static class HokhanMarketReport
         return missing.Count == 0 ? total : null;
     }
 
-    private static string TotalLine(CraftingRecipe recipe, IReadOnlyDictionary<string, MarketPrice> prices)
+    private static string TotalLine(CraftingRecipe recipe, IReadOnlyDictionary<string, MarketPrice> prices, Func<long, string?>? itemUrl)
     {
+        var name = Link(recipe.Name, prices, itemUrl);
         var cost = MaterialCost(recipe, prices, out var unavailable);
         var hasProduct = prices.TryGetValue(recipe.Name, out var product) && !product.IsSoldOut && product.MinPrice > 0;
         var productText = hasProduct ? HokhanMarketMessages.Price(product!.MinPrice) : PriceText(prices, recipe.Name);
         if (cost is null)
-            return $"❔ **{recipe.Name}** 완제품 {productText} / 재료 합계 계산 불가({string.Join(", ", unavailable)} 시세 없음)";
+            return $"❔ **{name}** 완제품 {productText} / 재료 합계 계산 불가({string.Join(", ", unavailable)} 시세 없음)";
         if (!hasProduct)
-            return $"❔ **{recipe.Name}** 완제품 {productText} / 재료 합계 {HokhanMarketMessages.Price(cost.Value)}";
+            return $"❔ **{name}** 완제품 {productText} / 재료 합계 {HokhanMarketMessages.Price(cost.Value)}";
 
         var rate = (decimal)(product!.MinPrice - cost.Value) / cost.Value;
         var comparison = rate switch
@@ -134,7 +141,7 @@ public static class HokhanMarketReport
         };
         var icon = rate > 0 ? "⚒️" : rate < 0 ? "🛒" : "⚖️";
         var fewListings = product.TotalCount < HokhanMarketRules.MinListingCount ? $" (매물 {product.TotalCount}개)" : "";
-        return $"{icon} **{recipe.Name}** 완제품 {HokhanMarketMessages.Price(product.MinPrice)}{fewListings} / 재료 합계 {HokhanMarketMessages.Price(cost.Value)} · {comparison}";
+        return $"{icon} **{name}** 완제품 {HokhanMarketMessages.Price(product.MinPrice)}{fewListings} / 재료 합계 {HokhanMarketMessages.Price(cost.Value)} · {comparison}";
     }
 
     // 가격·매물 수 뒤에 변화 이모지(예: "📉⏬")를 붙입니다. 판정하기 어려우면 붙이지 않습니다.
@@ -157,13 +164,13 @@ public static class HokhanMarketReport
         var tracked = HokhanMarketEvaluator.TrackedNames(recipes);
         var priceCandidates = tracked
             .Where(x => prices.TryGetValue(x.Key, out var price) && !price.IsSoldOut && price.MinPrice > 0)
-            .Select(x => (Name: x.Key, IsProduct: x.Value, Current: prices[x.Key].MinPrice)).ToArray();
+            .Select(x => (Name: x.Key, IsProduct: x.Value, Current: prices[x.Key].MinPrice, KindId: prices[x.Key].KindId)).ToArray();
         var craftCandidates = recipes
             .Select(x => (Recipe: x, Cost: MaterialCost(x, prices, out _)))
             .Where(x => x.Cost > 0 && prices.TryGetValue(x.Recipe.Name, out var product) && !product.IsSoldOut && product.MinPrice > 0)
             .Select(x => new CraftSwitchAlert(x.Recipe.Name,
                 prices[x.Recipe.Name].MinPrice >= x.Cost!.Value ? CraftAdvantage.Craft : CraftAdvantage.Buy,
-                prices[x.Recipe.Name].MinPrice, x.Cost.Value)).ToArray();
+                prices[x.Recipe.Name].MinPrice, x.Cost.Value, prices[x.Recipe.Name].KindId)).ToArray();
         if (priceCandidates.Length == 0 && craftCandidates.Length == 0) return null;
 
         var usePriceAlert = craftCandidates.Length == 0 || priceCandidates.Length > 0 && random.Next(2) == 0;
@@ -171,10 +178,10 @@ public static class HokhanMarketReport
         var craftAlerts = new List<CraftSwitchAlert>();
         if (usePriceAlert)
         {
-            foreach (var (name, isProduct, current) in Pick(priceCandidates, random))
+            foreach (var (name, isProduct, current, kindId) in Pick(priceCandidates, random))
             {
                 // 기준값보다 0~10%p 더 큰 가상 변동률로 과거시세를 역산합니다.
-                priceAlerts.Add(new PriceChangeAlert(name, isProduct, TestBaseline.Create(current, thresholds.For(isProduct), random), current));
+                priceAlerts.Add(new PriceChangeAlert(name, isProduct, TestBaseline.Create(current, thresholds.For(isProduct), random), current, kindId));
             }
         }
         else

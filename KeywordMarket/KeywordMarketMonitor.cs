@@ -49,6 +49,8 @@ public sealed class KeywordMarketMonitor
     public KeywordMarketDefinition Definition { get; }
     public KeywordMarketStore Store { get; }
     public string Attribution => m_Source.Attribution;
+    // 아이템 상세 페이지 주소(없으면 null). 조회·테스트 메시지의 아이템 링크에 씁니다.
+    public string? ItemUrl(long kindId) => m_Source.ItemUrl(kindId);
 
     // 추세 알림 상태 표의 아이템 키. 상자·패키지는 거래소 kind_id로 구분합니다.
     public static string TrendKey(MarketPrice price) => price.KindId.ToString(CultureInfo.InvariantCulture);
@@ -150,7 +152,7 @@ public sealed class KeywordMarketMonitor
             if (!evaluation.HasAlerts) continue;
             try
             {
-                await m_Sender.SendAsync(channel, KeywordMarketMessages.BuildAlertEmbeds(Definition, evaluation, collectedAt, m_Source.Attribution), ct).ConfigureAwait(false);
+                await m_Sender.SendAsync(channel, KeywordMarketMessages.BuildAlertEmbeds(Definition, evaluation, collectedAt, m_Source.Attribution, itemUrl: m_Source.ItemUrl), ct).ConfigureAwait(false);
                 sent++;
                 if (m_Status is not null)
                     await m_Status.RecordDeliveryAsync(channel.GuildId, StatusAlerts.Market(Definition.Id), channel.ChannelId, true).ConfigureAwait(false);
@@ -178,21 +180,23 @@ public static class KeywordMarketMessages
     // 한 Embed 설명은 4096자, 한 메시지의 Embed 합계는 6000자 제한이라 여유 있게 나눕니다.
     public const int MaxDescriptionLength = 3500;
 
-    public static IReadOnlyList<Embed> BuildAlertEmbeds(KeywordMarketDefinition definition, KeywordEvaluation evaluation, DateTimeOffset collectedAtUtc, string attribution, string titlePrefix = "")
+    // itemUrl이 있으면 아이템 이름을 상세 페이지 링크로 만듭니다(IMarketPriceSource.ItemUrl).
+    public static IReadOnlyList<Embed> BuildAlertEmbeds(KeywordMarketDefinition definition, KeywordEvaluation evaluation, DateTimeOffset collectedAtUtc, string attribution,
+        string titlePrefix = "", Func<long, string?>? itemUrl = null)
     {
         var lines = new List<string>();
         if (evaluation.NewItems.Count > 0)
         {
             lines.Add("**🆕 새로 올라온 아이템**");
             foreach (var item in evaluation.NewItems.OrderBy(x => x.Price.Name, StringComparer.Ordinal))
-                lines.Add($"🆕 {item.Price.Name} · {PriceText(item.Price)}");
+                lines.Add($"🆕 {MarketItemLink.Name(item.Price, itemUrl)} · {PriceText(item.Price)}");
         }
         if (evaluation.RemovedItems.Count > 0)
         {
             if (lines.Count > 0) lines.Add("");
             lines.Add("**👋 사라진 아이템**");
             foreach (var item in evaluation.RemovedItems.OrderBy(x => x.Name, StringComparer.Ordinal))
-                lines.Add($"👋 {item.Name} · {(item.LastPrice > 0 ? $"마지막 시세 {Price(item.LastPrice)}" : "확인된 시세 없음")}");
+                lines.Add($"👋 {MarketItemLink.Name(item.Name, item.KindId, itemUrl)} · {(item.LastPrice > 0 ? $"마지막 시세 {Price(item.LastPrice)}" : "확인된 시세 없음")}");
         }
         if (evaluation.PriceAlerts.Count > 0)
         {
@@ -201,7 +205,7 @@ public static class KeywordMarketMessages
             foreach (var alert in evaluation.PriceAlerts.OrderByDescending(x => Math.Abs(x.ChangeRate)))
             {
                 var icon = alert.ChangeRate > 0 ? "📈" : "📉";
-                lines.Add($"{icon} {alert.Name} {Price(alert.BaselinePrice)} → {Price(alert.CurrentPrice)} ({Percent(alert.ChangeRate)})");
+                lines.Add($"{icon} {MarketItemLink.Name(alert.Name, alert.KindId, itemUrl)} {Price(alert.BaselinePrice)} → {Price(alert.CurrentPrice)} ({Percent(alert.ChangeRate)})");
             }
         }
         if (evaluation.TrendAlerts.Count > 0)
@@ -209,7 +213,7 @@ public static class KeywordMarketMessages
             if (lines.Count > 0) lines.Add("");
             lines.Add(MarketTrendAlertEvaluator.SectionTitle);
             foreach (var alert in evaluation.TrendAlerts.OrderBy(x => x.Name, StringComparer.Ordinal))
-                lines.Add(MarketTrendAlertEvaluator.Line(alert, Price));
+                lines.Add(MarketTrendAlertEvaluator.Line(alert, Price, itemUrl));
             lines.Add(MarketTrendAlertEvaluator.SectionNote);
         }
 
@@ -246,9 +250,9 @@ public static class KeywordMarketMessages
 
     // /상자시세·/패키지시세: 마지막 저장 시세를 이름순으로 한 줄씩 보여주고, 판정할 수 있으면 변화 이모지와 목록 아래 범례를 붙입니다.
     // 알림의 신규 아이템 줄은 PriceText만 써서 변화 이모지를 붙이지 않습니다.
-    public static IReadOnlyList<string> BuildPriceLines(IReadOnlyList<MarketPrice> prices) =>
+    public static IReadOnlyList<string> BuildPriceLines(IReadOnlyList<MarketPrice> prices, Func<long, string?>? itemUrl = null) =>
         MarketTrendEvaluator.AppendLegend(
-            prices.OrderBy(x => x.Name, StringComparer.Ordinal).Select(x => $"{x.Name} · {PriceText(x)}{MarketTrendEvaluator.Suffix(x)}").ToArray(), prices);
+            prices.OrderBy(x => x.Name, StringComparer.Ordinal).Select(x => $"{MarketItemLink.Name(x, itemUrl)} · {PriceText(x)}{MarketTrendEvaluator.Suffix(x)}").ToArray(), prices);
 
     public static string PriceText(MarketPrice price)
     {
@@ -278,10 +282,10 @@ public static class KeywordMarketMessages
         foreach (var price in shuffled.Where(x => !x.IsSoldOut && x.MinPrice > 0).Take(random.Next(1, 3)))
         {
             // 기준값보다 0~10%p 더 큰 가상 변동률로 과거시세를 역산합니다.
-            priceAlerts.Add(new KeywordPriceChangeAlert(price.Name, TestBaseline.Create(price.MinPrice, threshold ?? KeywordMarketRules.ChangeThreshold, random), price.MinPrice));
+            priceAlerts.Add(new KeywordPriceChangeAlert(price.Name, TestBaseline.Create(price.MinPrice, threshold ?? KeywordMarketRules.ChangeThreshold, random), price.MinPrice, price.KindId));
         }
         return new KeywordEvaluation(priceAlerts, [new KeywordNewItemAlert(newItem)],
-            removedItem is null ? [] : [new KeywordRemovedItemAlert(removedItem.Name, removedItem.IsSoldOut ? 0 : removedItem.MinPrice)])
+            removedItem is null ? [] : [new KeywordRemovedItemAlert(removedItem.Name, removedItem.IsSoldOut ? 0 : removedItem.MinPrice, removedItem.KindId)])
             { TrendAlerts = MarketTrendAlertEvaluator.BuildTestAlerts(prices, random) };
     }
 }

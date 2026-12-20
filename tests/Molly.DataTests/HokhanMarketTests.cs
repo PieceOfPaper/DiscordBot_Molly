@@ -19,6 +19,7 @@ internal static class HokhanMarketTests
         CraftingTests();
         EvaluatorTests();
         ReportTests();
+        LinkTests();
         await MonitorTestsAsync();
         await GuildThresholdTestsAsync();
         await MobiLifeSourceTestsAsync();
@@ -195,6 +196,40 @@ internal static class HokhanMarketTests
         Assert(testEmbeds[0].Title.StartsWith("[테스트] 💹 혹한 시세 알림") && testEmbeds[0].Footer!.Value.Text.Contains("모비라이프 제공") &&
                testEmbeds[0].Description.Contains("**🔀 상승·하락 흐름**"),
             "테스트 알림은 제목에 [테스트]를 붙이고 출처 표기, 확정 흐름 예시 한 줄 포함");
+    }
+
+    private static void LinkTests()
+    {
+        static string? Url(long kindId) => $"https://example.test/item/{kindId}";
+        var recipes = HokhanMarketRules.SelectRecipes(Crafting);
+        var prices = Prices(P("혹한의 숏소드ZZ", 3960) with { KindId = 11 }, P("혹한의 페리도트 링ZZ", 1000) with { KindId = 12 },
+            P("흑철강괴", 100) with { KindId = 21 }, P("특급 목재", 100) with { KindId = 22 }, P("포식의 마력석", 100) with { KindId = 23 }, P("망령의 영혼석", 10) with { KindId = 24 });
+
+        Assert(HokhanMarketReport.BuildLines(HokhanPriceView.Weapons, recipes, prices, Url).SequenceEqual(["[혹한의 숏소드ZZ](https://example.test/item/11) · **3,960** (매물 100개)"]),
+            "/혹한시세 아이템: 이름을 상세 페이지 링크로 표시");
+        var materials = HokhanMarketReport.BuildLines(HokhanPriceView.Materials, recipes, prices, Url);
+        Assert(materials.Contains("[흑철강괴](https://example.test/item/21) · **100** (매물 100개)") && materials.Contains("**[기타]**") &&
+               materials.Contains("세공된 가넷ZZ · 0 (무가치 재료, 조회하지 않음)"),
+            "/혹한시세 혹한재료: 재료 이름은 링크, 분류 머리글과 시세가 없는 무가치 재료는 링크 없이 표시");
+        var totals = HokhanMarketReport.BuildLines(HokhanPriceView.ProductTotals, recipes, prices, Url);
+        Assert(totals[0].StartsWith("⚒️ **[혹한의 숏소드ZZ](https://example.test/item/11)** 완제품 3,960"),
+            "/혹한시세 총혹한재료: 아이템 이름을 굵은 링크로 표시");
+        Assert(HokhanMarketReport.BuildLines(HokhanPriceView.Weapons, recipes, Prices(), Url).SequenceEqual(["혹한의 숏소드ZZ · 시세 없음"]),
+            "저장된 시세가 없는 아이템은 kind_id를 몰라 링크 없이 표시");
+
+        var later = s_Now.AddHours(1);
+        var first = HokhanMarketEvaluator.Evaluate(recipes, Prices(P("혹한의 숏소드ZZ", 4000), P("혹한의 페리도트 링ZZ", 1000), P("흑철강괴", 100), P("특급 목재", 100),
+            P("포식의 마력석", 100), P("망령의 영혼석", 10)), new Dictionary<string, ItemPriceState>(), new Dictionary<string, CraftState>(), s_Now);
+        var moved = HokhanMarketEvaluator.Evaluate(recipes, Prices(P("혹한의 숏소드ZZ", 3000) with { KindId = 11 }, P("혹한의 페리도트 링ZZ", 1000) with { KindId = 12 },
+            P("흑철강괴", 100), P("특급 목재", 100), P("포식의 마력석", 100), P("망령의 영혼석", 10)), first.PriceStates, first.CraftStates, later);
+        Assert(moved.PriceAlerts.Single() is { Name: "혹한의 숏소드ZZ", KindId: 11 } && moved.CraftAlerts.Single() is { ProductName: "혹한의 숏소드ZZ", KindId: 11 },
+            "혹한 시세 변동·유불리 알림은 아이템 링크용 kind_id를 함께 담음");
+        var text = HokhanMarketMessages.BuildAlertEmbeds(moved, later, "모비라이프 제공", itemUrl: Url)[0].Description;
+        Assert(text.Contains("📉 [제작품] [혹한의 숏소드ZZ](https://example.test/item/11) 4,000 → 3,000") &&
+               text.Contains("🛒 [혹한의 숏소드ZZ](https://example.test/item/11): 이제 **완제품을 사는** 쪽이 저렴해요"),
+            "혹한 알림: 시세 변동·유불리 전환의 아이템 이름을 상세 페이지 링크로 표시");
+        Assert(!HokhanMarketMessages.BuildAlertEmbeds(moved, later, "모비라이프 제공")[0].Description.Contains("](", StringComparison.Ordinal),
+            "주소를 주지 않으면 링크 없이 이름만 표시");
     }
 
     private static async Task MonitorTestsAsync()

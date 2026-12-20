@@ -12,6 +12,7 @@ internal static class KeywordMarketTests
     {
         EvaluatorTests();
         MessageTests();
+        LinkTests();
         await MonitorTestsAsync();
         await GuildThresholdTestsAsync();
         await MobiLifeSourceTestsAsync();
@@ -174,6 +175,36 @@ internal static class KeywordMarketTests
         var testEmbeds = KeywordMarketMessages.BuildAlertEmbeds(definition, KeywordMarketMessages.BuildTestEvaluation(prices, new Random(2))!, s_Now, "모비라이프 제공", "[테스트] ");
         Assert(testEmbeds[0].Title.StartsWith("[테스트] 📦 상자 시세 알림") && testEmbeds[0].Description.Contains("**🔀 상승·하락 흐름**"),
             "테스트 알림은 제목에 [테스트]를 붙이고 확정 흐름 예시 한 줄 포함");
+    }
+
+    private static string? Url(long kindId) => $"https://example.test/item/{kindId}";
+
+    private static void LinkTests()
+    {
+        Assert(MarketItemLink.Name("보물 상자", 7, Url) == "[보물 상자](https://example.test/item/7)" &&
+               MarketItemLink.Name("보물 상자", 0, Url) == "보물 상자" && MarketItemLink.Name("보물 상자", 7, null) == "보물 상자" &&
+               MarketItemLink.Name("보물 상자", 7, _ => null) == "보물 상자",
+            "아이템 링크: kind_id와 주소가 있을 때만 이름을 링크로 만들고, 없으면 이름만 표시");
+        Assert(MarketItemLink.Name("[이벤트] 상자", 7, Url) == @"[\[이벤트\] 상자](https://example.test/item/7)",
+            "아이템 링크: 이름의 대괄호는 이스케이프해 링크가 깨지지 않음");
+
+        var removed = Eval([P(1, "보물 상자", 900)], Eval([P(1, "보물 상자", 900)], Eval([P(1, "보물 상자", 1000), P(2, "빛나는 상자", 500)], null)));
+        var priced = Eval([P(1, "보물 상자", 1500)], Eval([P(1, "보물 상자", 1000)], null));
+        Assert(removed.RemovedItems.Single() is { Name: "빛나는 상자", KindId: 2 } && priced.PriceAlerts.Single() is { KindId: 1 },
+            "사라짐·시세 변동 알림은 아이템 링크용 kind_id를 함께 담음");
+
+        var evaluation = new KeywordEvaluation(
+            [new KeywordPriceChangeAlert("보물 상자", 1000, 1200, 1)],
+            [new KeywordNewItemAlert(P(3, "신규 상자", 700))],
+            [new KeywordRemovedItemAlert("기간 종료 상자", 5000, 4), new KeywordRemovedItemAlert("이전 상자", 0)])
+            { TrendAlerts = [new MarketTrendFlowAlert(P(5, "흐름 상자", 800), MarketTrendFlow.None, MarketTrendFlow.Up)] };
+        var text = KeywordMarketMessages.BuildAlertEmbeds(KeywordMarketRules.Box, evaluation, s_Now, "모비라이프 제공", itemUrl: Url)[0].Description;
+        Assert(text.Contains("🆕 [신규 상자](https://example.test/item/3) · ") && text.Contains("👋 [기간 종료 상자](https://example.test/item/4) · ") &&
+               text.Contains("👋 이전 상자 · ") && text.Contains("📈 [보물 상자](https://example.test/item/1) 1,000 → 1,200") &&
+               text.Contains("📈 [흐름 상자](https://example.test/item/5) · 800 · 상승 흐름"),
+            "상자·패키지 알림: 신규·사라짐·시세 변동·흐름의 아이템 이름을 상세 페이지 링크로 표시(kind_id 없으면 이름만)");
+        Assert(KeywordMarketMessages.BuildPriceLines([P(1, "가 상자", 1500)], Url).SequenceEqual(["[가 상자](https://example.test/item/1) · **1,500** (매물 100개)"]),
+            "/상자시세·/패키지시세: 아이템 이름을 상세 페이지 링크로 표시");
     }
 
     private static async Task MonitorTestsAsync()

@@ -13,6 +13,8 @@ public sealed class MobiLifeMarketPriceSource(MobiLifeApiClient client) : IMarke
 
     public string Attribution => MobiLifeAttribution.Text;
 
+    public string? ItemUrl(long kindId) => MobiLifeAttribution.MarketItemUrl(kindId);
+
     public async Task<MarketPriceSearchResult> SearchAsync(string keyword, string? category, CancellationToken ct)
     {
         var prices = new List<MarketPrice>();

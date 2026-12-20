@@ -12,12 +12,13 @@ public sealed record ItemPriceState(string Name, bool IsProduct, long BaselinePr
 // 제작 아이템별 마지막 유불리 판정.
 public sealed record CraftState(string ProductName, CraftAdvantage Advantage, long ProductPrice, long MaterialCost, DateTimeOffset UpdatedAtUtc);
 
-public sealed record PriceChangeAlert(string Name, bool IsProduct, long BaselinePrice, long CurrentPrice)
+// KindId는 거래소 kind_id이며 아이템 링크에 씁니다(0이면 링크 없음).
+public sealed record PriceChangeAlert(string Name, bool IsProduct, long BaselinePrice, long CurrentPrice, long KindId = 0)
 {
     public decimal ChangeRate => (decimal)(CurrentPrice - BaselinePrice) / BaselinePrice;
 }
 
-public sealed record CraftSwitchAlert(string ProductName, CraftAdvantage Advantage, long ProductPrice, long MaterialCost)
+public sealed record CraftSwitchAlert(string ProductName, CraftAdvantage Advantage, long ProductPrice, long MaterialCost, long KindId = 0)
 {
     // 완제품 구매가가 재료 총합보다 몇 % 비싼지(음수면 저렴).
     public decimal PremiumRate => (decimal)(ProductPrice - MaterialCost) / MaterialCost;
@@ -116,7 +117,7 @@ public static class HokhanMarketEvaluator
                 }
             }
 
-            var alert = new PriceChangeAlert(name, isProduct, previous.BaselinePrice, current);
+            var alert = new PriceChangeAlert(name, isProduct, previous.BaselinePrice, current, price.KindId);
             if (Math.Abs(alert.ChangeRate) >= thresholds.For(isProduct))
             {
                 priceAlerts.Add(alert);
@@ -164,7 +165,7 @@ public static class HokhanMarketEvaluator
             }
             if (decided is { } advantage && advantage != previousCraft.Advantage)
             {
-                craftAlerts.Add(new CraftSwitchAlert(recipe.Name, advantage, productPrice, materialCost));
+                craftAlerts.Add(new CraftSwitchAlert(recipe.Name, advantage, productPrice, materialCost, prices[recipe.Name].KindId));
                 craftStates[recipe.Name] = new CraftState(recipe.Name, advantage, productPrice, materialCost, nowUtc);
             }
             else

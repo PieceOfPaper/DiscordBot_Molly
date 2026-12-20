@@ -11,7 +11,8 @@ public sealed record KeywordItemState(
 // 길드별 과거시세(마지막 알림 기준). 길드마다 등락률이 달라 따로 둡니다.
 public sealed record KeywordBaseline(long KindId, long Price, DateTimeOffset AtUtc);
 
-public sealed record KeywordPriceChangeAlert(string Name, long BaselinePrice, long CurrentPrice)
+// KindId는 거래소 kind_id이며 아이템 링크에 씁니다(0이면 링크 없음).
+public sealed record KeywordPriceChangeAlert(string Name, long BaselinePrice, long CurrentPrice, long KindId = 0)
 {
     public decimal ChangeRate => (decimal)(CurrentPrice - BaselinePrice) / BaselinePrice;
 }
@@ -19,7 +20,7 @@ public sealed record KeywordPriceChangeAlert(string Name, long BaselinePrice, lo
 public sealed record KeywordNewItemAlert(MarketPrice Price);
 
 // LastPrice가 0이면 믿을 만한 시세를 본 적이 없는 아이템입니다.
-public sealed record KeywordRemovedItemAlert(string Name, long LastPrice);
+public sealed record KeywordRemovedItemAlert(string Name, long LastPrice, long KindId = 0);
 
 // 신규·사라짐 판정(모든 길드 공용).
 public sealed record KeywordItemsEvaluation(
@@ -86,7 +87,7 @@ public static class KeywordMarketEvaluator
             if (!canDetectRemoval) { states[kindId] = old; continue; }
             var missing = old.MissingRuns + 1;
             if (missing >= KeywordMarketRules.RemovalMissingRuns)
-                removed.Add(new KeywordRemovedItemAlert(old.Name, old.CurrentPrice));
+                removed.Add(new KeywordRemovedItemAlert(old.Name, old.CurrentPrice, kindId));
             else
                 states[kindId] = old with { MissingRuns = missing };
         }
@@ -125,7 +126,7 @@ public static class KeywordMarketEvaluator
                 }
             }
 
-            var alert = new KeywordPriceChangeAlert(price.Name, baseline.Price, current);
+            var alert = new KeywordPriceChangeAlert(price.Name, baseline.Price, current, price.KindId);
             if (Math.Abs(alert.ChangeRate) >= threshold)
             {
                 alerts.Add(alert);

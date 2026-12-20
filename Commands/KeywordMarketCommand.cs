@@ -165,7 +165,7 @@ public class KeywordMarketCommand : InteractionModuleBase<SocketInteractionConte
         }
 
         const string note = "🧪 알림 테스트예요. 신규·사라짐은 저장된 아이템으로 만든 예시이고, 시세 변동의 현재시세는 마지막 저장 값·과거시세는 알림 기준을 넘도록 만든 가상 값이에요.";
-        var embeds = KeywordMarketMessages.BuildAlertEmbeds(definition, evaluation, latest.CollectedAtUtc, monitor.Attribution, "[테스트] ");
+        var embeds = KeywordMarketMessages.BuildAlertEmbeds(definition, evaluation, latest.CollectedAtUtc, monitor.Attribution, "[테스트] ", monitor.ItemUrl);
         await FollowupAsync(note, embed: embeds[0]);
         foreach (var embed in embeds.Skip(1))
             await FollowupAsync(embed: embed);
@@ -183,7 +183,7 @@ public class KeywordMarketCommand : InteractionModuleBase<SocketInteractionConte
         }
 
         var title = $"{definition.Emoji} {definition.DisplayName} 시세 · {KeywordMarketMessages.Kst(latest.CollectedAtUtc)} 기준 {latest.Prices.Count}개";
-        var embeds = KeywordMarketMessages.BuildEmbeds(definition, title, KeywordMarketMessages.BuildPriceLines(latest.Prices), monitor.Attribution, latest.CollectedAtUtc);
+        var embeds = KeywordMarketMessages.BuildEmbeds(definition, title, KeywordMarketMessages.BuildPriceLines(latest.Prices, monitor.ItemUrl), monitor.Attribution, latest.CollectedAtUtc);
         foreach (var embed in embeds)
             await FollowupAsync(embed: embed);
     }

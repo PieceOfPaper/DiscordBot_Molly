@@ -104,12 +104,13 @@ public static class MarketTrendAlertEvaluator
     public static string Label(MarketTrendFlow flow) => flow == MarketTrendFlow.Up ? "상승 흐름" : "하락 흐름";
 
     // 알림 한 줄. 예: "📉 백금강괴 · 120 · 하락 흐름", 반대 방향에서 바뀌면 "📈 백금강괴 · 150 · 하락 → 상승 흐름"
-    public static string Line(MarketTrendFlowAlert alert, Func<long, string> price)
+    // itemUrl이 있으면 아이템 이름을 상세 페이지 링크로 만듭니다.
+    public static string Line(MarketTrendFlowAlert alert, Func<long, string> price, Func<long, string?>? itemUrl = null)
     {
         var label = alert.IsReversal
             ? $"{(alert.Previous == MarketTrendFlow.Up ? "상승" : "하락")} → {Label(alert.Current)}"
             : Label(alert.Current);
-        return $"{Emoji(alert.Current)} {alert.Name} · {price(alert.Price.MinPrice)} · {label}";
+        return $"{Emoji(alert.Current)} {MarketItemLink.Name(alert.Price, itemUrl)} · {price(alert.Price.MinPrice)} · {label}";
     }
 
     /// <summary>

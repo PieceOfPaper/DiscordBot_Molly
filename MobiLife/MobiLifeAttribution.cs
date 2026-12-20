@@ -12,6 +12,13 @@ public static class MobiLifeAttribution
     public const string SiteUrl = "https://mabimobi.life/";
     public const string FooterText = "데이터: " + Text + " · mabimobi.life";
 
+    /// <summary>
+    /// 모비라이프 거래소의 아이템 상세 페이지 주소. OpenAPI의 kind_id를 그대로 씁니다.
+    /// OpenAPI 문서가 보장하는 형식이 아니라 웹 페이지 주소이므로, 바뀌면 이곳만 고칩니다.
+    /// </summary>
+    public static string? MarketItemUrl(long kindId) =>
+        kindId > 0 ? $"{SiteUrl}market?item={kindId.ToString(System.Globalization.CultureInfo.InvariantCulture)}" : null;
+
     /// <summary>Embed 푸터에 출처를 붙입니다. 기존 푸터가 있으면 뒤에 이어 씁니다.</summary>
     public static EmbedBuilder WithMobiLifeAttribution(this EmbedBuilder embed)
     {
