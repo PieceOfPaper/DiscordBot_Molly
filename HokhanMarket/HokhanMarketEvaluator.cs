@@ -3,14 +3,15 @@ using Molly.Market;
 
 namespace Molly.HokhanMarket;
 
-// Craft: 재료를 사서 제작하는 쪽이 저렴(완제품 구매가 > 재료 총합). Buy: 완제품을 바로 사는 쪽이 저렴.
+// Craft: 재료를 사서 제작하는 쪽이 저렴(완제품 구매가 > 대성공을 감안한 개당 제작비). Buy: 완제품을 바로 사는 쪽이 저렴.
 public enum CraftAdvantage { Craft, Buy }
 
 // 아이템별 과거시세(마지막 알림 기준)와 현재시세. 서버마다 기준 비율이 달라 서버별로 따로 저장합니다.
 public sealed record ItemPriceState(string Name, bool IsProduct, long BaselinePrice, DateTimeOffset BaselineAtUtc, long CurrentPrice, DateTimeOffset CurrentAtUtc);
 
-// 제작 아이템별 마지막 유불리 판정.
-public sealed record CraftState(string ProductName, CraftAdvantage Advantage, long ProductPrice, long MaterialCost, DateTimeOffset UpdatedAtUtc);
+// 제작 아이템별 마지막 유불리 판정. MaterialCost는 보정하지 않은 재료 합계, ExpectedQuantity는 판정에 쓴 평균 제작 개수입니다.
+public sealed record CraftState(string ProductName, CraftAdvantage Advantage, long ProductPrice, long MaterialCost, DateTimeOffset UpdatedAtUtc,
+    decimal ExpectedQuantity = 1);
 
 // KindId는 거래소 kind_id이며 아이템 링크에 씁니다(0이면 링크 없음).
 public sealed record PriceChangeAlert(string Name, bool IsProduct, long BaselinePrice, long CurrentPrice, long KindId = 0)
@@ -18,10 +19,14 @@ public sealed record PriceChangeAlert(string Name, bool IsProduct, long Baseline
     public decimal ChangeRate => (decimal)(CurrentPrice - BaselinePrice) / BaselinePrice;
 }
 
-public sealed record CraftSwitchAlert(string ProductName, CraftAdvantage Advantage, long ProductPrice, long MaterialCost, long KindId = 0)
+public sealed record CraftSwitchAlert(string ProductName, CraftAdvantage Advantage, long ProductPrice, long MaterialCost, long KindId = 0,
+    decimal ExpectedQuantity = 1, decimal GreatSuccessRate = 0)
 {
-    // 완제품 구매가가 재료 총합보다 몇 % 비싼지(음수면 저렴).
-    public decimal PremiumRate => (decimal)(ProductPrice - MaterialCost) / MaterialCost;
+    // 대성공을 감안한 개당 제작비.
+    public decimal UnitCost => HokhanCraftCost.UnitCost(MaterialCost, ExpectedQuantity);
+
+    // 완제품 구매가가 개당 제작비보다 몇 % 비싼지(음수면 저렴).
+    public decimal PremiumRate => (ProductPrice - UnitCost) / UnitCost;
 }
 
 public sealed record HokhanEvaluation(
@@ -156,17 +161,20 @@ public static class HokhanMarketEvaluator
             // 재료 시세가 하나라도 없으면 이번 회차는 유불리를 판단하지 않고 이전 상태를 유지합니다.
             if (!complete || materialCost <= 0) continue;
 
-            var decided = Decide(productPrice, materialCost);
-            if (!previousCrafts.TryGetValue(recipe.Name, out var previousCraft))
+            var unitCost = HokhanCraftCost.UnitCost(materialCost, recipe.ExpectedQuantity);
+            var decided = Decide(productPrice, unitCost);
+            // 평균 제작 개수(대성공 확률)가 달라졌으면 시세가 아니라 계산 기준이 바뀐 것이므로, 처음 보는 아이템처럼 알리지 않고 상태만 새로 둡니다.
+            if (!previousCrafts.TryGetValue(recipe.Name, out var previousCraft) || previousCraft.ExpectedQuantity != recipe.ExpectedQuantity)
             {
-                var initial = decided ?? (productPrice >= materialCost ? CraftAdvantage.Craft : CraftAdvantage.Buy);
-                craftStates[recipe.Name] = new CraftState(recipe.Name, initial, productPrice, materialCost, nowUtc);
+                var initial = decided ?? (productPrice >= unitCost ? CraftAdvantage.Craft : CraftAdvantage.Buy);
+                craftStates[recipe.Name] = new CraftState(recipe.Name, initial, productPrice, materialCost, nowUtc, recipe.ExpectedQuantity);
                 continue;
             }
             if (decided is { } advantage && advantage != previousCraft.Advantage)
             {
-                craftAlerts.Add(new CraftSwitchAlert(recipe.Name, advantage, productPrice, materialCost, prices[recipe.Name].KindId));
-                craftStates[recipe.Name] = new CraftState(recipe.Name, advantage, productPrice, materialCost, nowUtc);
+                craftAlerts.Add(new CraftSwitchAlert(recipe.Name, advantage, productPrice, materialCost, prices[recipe.Name].KindId,
+                    recipe.ExpectedQuantity, recipe.GreatSuccessRate));
+                craftStates[recipe.Name] = new CraftState(recipe.Name, advantage, productPrice, materialCost, nowUtc, recipe.ExpectedQuantity);
             }
             else
             {
@@ -178,9 +186,9 @@ public static class HokhanMarketEvaluator
     }
 
     // 여유 폭 안이면 null(판정 보류, 이전 상태 유지).
-    public static CraftAdvantage? Decide(long productPrice, long materialCost)
+    public static CraftAdvantage? Decide(long productPrice, decimal unitCost)
     {
-        var ratio = (decimal)productPrice / materialCost;
+        var ratio = productPrice / unitCost;
         if (ratio >= 1 + HokhanMarketRules.CraftSwitchMargin) return CraftAdvantage.Craft;
         if (ratio <= 1 - HokhanMarketRules.CraftSwitchMargin) return CraftAdvantage.Buy;
         return null;

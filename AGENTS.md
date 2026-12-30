@@ -46,7 +46,7 @@
 - World/: 게임 데이터 저장소의 빠른 이동·채널·GameSpace·NPC 시트와 월드 NPC 배치 파일로 열린 지역(마을·사냥터)과 배치된 NPC 목록을 만드는 데이터셋(UnpackWorldDataset), NPC 프로필 이미지를 blob SHA로 비교해 바뀐 것만 받는 캐시(NpcPortraitCache). `/자음퀴즈` NPC·지역 종목과 `/이미지퀴즈` NPC 종목이 쓴다. 기획은 `docs/image-quiz.md`.
 - Messages/: 게임 데이터 저장소 문자열 테이블(`Patch/StringTables/compiled.strings.json`)의 `EasterEgg` 그룹 `GlassBottleLetter_번호` 문구로 `/병속에든쪽지` 목록을 만드는 데이터셋(UnpackMessageBottleDataset).
 - MobiLife/: 모비라이프 OpenAPI 클라이언트·출처 표기. Market/: 거래소 시세 도메인 인터페이스.
-- Crafting/: 게임 데이터 저장소의 CraftingRecipe 등으로 만드는 공용 제작 레시피 데이터셋(UnpackCraftingDataset, 여러 기능에서 재사용). 분류·장비 부위·방어구 재질(중갑·경갑·천옷)을 담는다. HokhanMarket/: /혹한시세알림 판정·저장·정각 수집.
+- Crafting/: 게임 데이터 저장소의 CraftingRecipe 등으로 만드는 공용 제작 레시피 데이터셋(UnpackCraftingDataset, 여러 기능에서 재사용). 분류·장비 부위·방어구 재질(중갑·경갑·천옷)·대성공 확률과 평균 추가 개수를 담는다. HokhanMarket/: /혹한시세알림 판정·저장·정각 수집, 대성공을 감안한 개당 제작비(HokhanCraftCost)를 조회·유불리 알림이 함께 쓴다.
 - HokhanCost/: /혹한비용계산의 계산 가정·부위 매핑(HokhanCostRules)과 게임 데이터 장비 범위로 만든 성장 규칙(HokhanGrowth), 혹한 시세 캐시 평균 단가(HokhanCostPricing), 그룹 배낭 DP(HokhanCostPlanner). 부위 그룹은 제작 레시피의 장비 부위로 정한다. 모비라이프 API를 호출하지 않고 혹한 정각 수집 캐시만 읽는다. 기획은 `docs/hokhan-cost.md`.
 - KeywordMarket/: 검색어로 찾은 거래소 아이템 전체를 추적하는 /상자시세알림·/패키지시세알림(시세 변동·신규·사라짐) 판정·저장·정각 수집. 정각 일정은 Market/MarketSchedule 공용.
 - Currency/: 서버별 놀이 재화 `마물 퇴치 증표`의 잔액·원장 저장소(MollyTokenStore), `증표규칙` 시트(TokenRuleCatalog), 표기·이모지(MollyToken). 증표를 주고받는 기능은 이 저장소만 쓴다.

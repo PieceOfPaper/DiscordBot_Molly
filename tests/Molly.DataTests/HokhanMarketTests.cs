@@ -19,7 +19,9 @@ internal static class HokhanMarketTests
         CraftingTests();
         EvaluatorTests();
         ReportTests();
+        GreatSuccessTests();
         LinkTests();
+        await GreatSuccessStateTestsAsync();
         await MonitorTestsAsync();
         await GuildThresholdTestsAsync();
         await MobiLifeSourceTestsAsync();
@@ -197,6 +199,78 @@ internal static class HokhanMarketTests
         Assert(testEmbeds[0].Title.StartsWith("[테스트] 💹 혹한 시세 알림") && testEmbeds[0].Footer!.Value.Text.Contains("모비라이프 제공") &&
                testEmbeds[0].Description.Contains("**🔀 상승·하락 흐름**"),
             "테스트 알림은 제목에 [테스트]를 붙이고 출처 표기, 확정 흐름 예시 한 줄 포함");
+    }
+
+    // 대성공 12%·평균 추가 1.1개 → 평균 1.132개
+    private static readonly CraftingRecipe s_GreatRecipe = new("혹한의 G", [new("흑철강괴", 10), new("M 마력석", 10)], "무기", "Weapon",
+        GreatSuccessRate: 0.12m, GreatSuccessBonus: 1.1m);
+
+    private const string GreatNote = "-# 제작비는 대성공 확률 12%를 감안해 보정한 평균값이에요(제작 성공률 100% 기준).";
+
+    private static void GreatSuccessTests()
+    {
+        CraftingRecipe[] recipes = [s_GreatRecipe];
+        Assert(s_GreatRecipe.ExpectedQuantity == 1.132m && new CraftingRecipe("X", []).ExpectedQuantity == 1, "평균 제작 개수 = 기본 개수 + 대성공 확률 × 평균 추가 개수");
+
+        // 재료 합계 11,320 → 개당 10,000. 완제품 11,000은 재료 합계보다 싸지만 보정하면 제작이 저렴합니다.
+        var prices = Prices(P("혹한의 G", 11000), P("흑철강괴", 1000), P("M 마력석", 132));
+        var lines = HokhanMarketReport.BuildLines(HokhanPriceView.ProductTotals, recipes, prices);
+        Assert(lines.SequenceEqual(["⚒️ **혹한의 G** 완제품 11,000 / 재료 합계 11,320 · 대성공 반영 개당 10,000 · 완제품이 10.0% 높음 → 재료 구매 후 제작이 저렴", "", GreatNote]),
+            "/혹한시세 총혹한재료: 대성공을 감안한 개당 제작비로 비교하고 맨 아래에 보정 안내 표시");
+        // (11,000 × 1.132 − 10,000) ÷ 10 = 245.2
+        var noMaterial = Prices(P("혹한의 G", 11000), P("흑철강괴", 1000));
+        Assert(HokhanMarketReport.BuildLines(HokhanPriceView.ProductTotals, recipes, noMaterial)[0].Contains("개당 245 이하로 구하면 제작이 저렴"),
+            "시세 없는 재료의 손익 한도에도 대성공 반영");
+        Assert(HokhanMaterialEstimator.Estimate(recipes, noMaterial)["M 마력석"].Low == 100 &&
+               !HokhanMarketReport.BuildLines(HokhanPriceView.Materials, recipes, prices).Contains(GreatNote),
+            "재료 추정치에는 대성공을 반영하지 않고 재료 목록에는 안내를 붙이지 않음");
+
+        // 대성공 반영 전 상태(평균 1개, 구매 유리)에서 기준만 바뀌면 알리지 않고 상태를 새로 둠
+        var old = new Dictionary<string, CraftState> { ["혹한의 G"] = new("혹한의 G", CraftAdvantage.Buy, 11000, 11320, s_Now) };
+        var reset = HokhanMarketEvaluator.EvaluateCrafts(recipes, prices, old, s_Now);
+        Assert(reset.Alerts.Count == 0 && reset.States["혹한의 G"] is { Advantage: CraftAdvantage.Craft, MaterialCost: 11320, ExpectedQuantity: 1.132m },
+            "대성공 계산 기준이 바뀐 첫 회차는 유불리가 달라져도 알리지 않음");
+        // 개당 10,000 대비 9,800(-2%)은 여유 폭 안, 9,600(-4%)은 구매 유리로 전환
+        var band = HokhanMarketEvaluator.EvaluateCrafts(recipes, Prices(P("혹한의 G", 9800), P("흑철강괴", 1000), P("M 마력석", 132)), reset.States, s_Now);
+        var switched = HokhanMarketEvaluator.EvaluateCrafts(recipes, Prices(P("혹한의 G", 9600), P("흑철강괴", 1000), P("M 마력석", 132)), band.States, s_Now);
+        Assert(band.Alerts.Count == 0 && switched.Alerts.Single() is { Advantage: CraftAdvantage.Buy, MaterialCost: 11320, UnitCost: 10000, PremiumRate: -0.04m },
+            "유불리 전환과 3% 여유는 대성공을 감안한 개당 제작비로 판정");
+
+        HokhanEvaluation Alerts(IReadOnlyList<PriceChangeAlert> price, IReadOnlyList<CraftSwitchAlert> craft) =>
+            new(price, craft, new Dictionary<string, ItemPriceState>(), switched.States, [], []);
+        var text = HokhanMarketMessages.BuildAlertEmbeds(Alerts([], switched.Alerts), s_Now, "모비라이프 제공").Single().Description;
+        Assert(text.Contains("완제품 9,600 / 재료 합계 11,320 · 대성공 반영 개당 10,000 (완제품이 -4.0%)") && text.EndsWith(GreatNote, StringComparison.Ordinal),
+            "유불리 알림에 보정한 제작비를 적고 맨 아래에 안내 표시");
+        var priceOnly = HokhanMarketMessages.BuildAlertEmbeds(Alerts([new("혹한의 G", true, 100, 200)], []), s_Now, "모비라이프 제공").Single().Description;
+        Assert(!priceOnly.Contains("대성공"), "유불리 변동이 없는 알림에는 안내를 붙이지 않음");
+    }
+
+    private static async Task GreatSuccessStateTestsAsync()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "molly-great-success-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            var path = Path.Combine(dir, "test.db");
+            await using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={path};Pooling=False"))
+            {
+                await connection.OpenAsync();
+                await using var command = connection.CreateCommand();
+                command.CommandText = """
+                    CREATE TABLE haeyeon_craft_state (product_name TEXT PRIMARY KEY, advantage TEXT NOT NULL, product_price INTEGER NOT NULL,
+                        material_cost INTEGER NOT NULL, updated_at_utc TEXT NOT NULL);
+                    INSERT INTO haeyeon_craft_state VALUES ('혹한의 G', 'Buy', 11000, 11320, '2026-09-24T03:00:00.0000000+00:00');
+                    """;
+                await command.ExecuteNonQueryAsync();
+            }
+            var store = new HokhanMarketStore(path);
+            await store.InitializeAsync();
+            Assert((await store.LoadCraftStatesAsync())["혹한의 G"] is { Advantage: CraftAdvantage.Buy, ExpectedQuantity: 1 }, "이전 DB의 유불리 상태는 대성공 미반영(1개)으로 읽음");
+            await store.SaveRunAsync(s_Now, [], new Dictionary<ulong, IReadOnlyDictionary<string, ItemPriceState>>(),
+                [new CraftState("혹한의 G", CraftAdvantage.Craft, 11000, 11320, s_Now, 1.132m)], []);
+            Assert((await store.LoadCraftStatesAsync())["혹한의 G"] is { Advantage: CraftAdvantage.Craft, ExpectedQuantity: 1.132m }, "판정에 쓴 평균 제작 개수 저장·복원");
+        }
+        finally { Directory.Delete(dir, true); }
     }
 
     private static void EstimateTests()

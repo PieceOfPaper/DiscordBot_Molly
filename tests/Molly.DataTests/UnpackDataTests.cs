@@ -139,7 +139,7 @@ internal static class UnpackDataTests
             """{"Id":"ArcaneResistance_Tier21_Necklace_2","MinValue":550,"MaxValue":910}""",
             """{"Id":"ArcaneResistance_Tier21_Ring_2","MinValue":550,"MaxValue":910}"""),
         ["CraftingRecipe"] = Sheet("CraftingRecipe",
-            """{"Id":"SwordAndShield_20_2","DisplayType":"Show","FacilityType":"Crafting_Metalwork","EquipmentResultId":"SwordAndShield_20_2","EquipmentToolResultId":0,"ConsumableResults":[],"FakeItemIngredients":[],"FakeItemResults":[],"ConsumableIngredients":[{"Id":"BarPlatinum","Amount":5},{"Id":"Material_Abyss_Runda_02","Amount":15}]}""",
+            """{"Id":"SwordAndShield_20_2","DisplayType":"Show","FacilityType":"Crafting_Metalwork","FacilityLevel":7,"CriticalSuccessProb":0.07,"CriticalSuccessType":"BigSuccess_Crafring_Equipment","EquipmentResultId":"SwordAndShield_20_2","EquipmentToolResultId":0,"ConsumableResults":[],"FakeItemIngredients":[],"FakeItemResults":[],"ConsumableIngredients":[{"Id":"BarPlatinum","Amount":5},{"Id":"Material_Abyss_Runda_02","Amount":15}]}""",
             // 레시피 아이템이 있어야 보이는 절반 재료 레시피, 같은 결과물의 다른 조합, 숨김·퀘스트 레시피는 담지 않습니다.
             """{"Id":"SwordAndShield_20_2_Recipe","DisplayType":"Consumable","FacilityType":"Crafting_Metalwork","EquipmentResultId":"SwordAndShield_20_2","ConsumableResults":[],"ConsumableIngredients":[{"Id":"Recipe_SwordAndShield_20_1","Amount":1},{"Id":"BarPlatinum","Amount":5}]}""",
             """{"Id":"SwordAndShield_20_2_1","DisplayType":"Show","FacilityType":"Crafting_Metalwork","EquipmentResultId":"SwordAndShield_20_2","ConsumableResults":[],"ConsumableIngredients":[{"Id":"BarPlatinum","Amount":1}]}""",
@@ -150,6 +150,10 @@ internal static class UnpackDataTests
             """{"Id":"FishingRod_Tier1","DisplayType":"Show","FacilityType":"Crafting_Handiwork","EquipmentResultId":0,"EquipmentToolResultId":"FishingRod_Tier1","ConsumableResults":[],"ConsumableIngredients":[{"Id":"BarPlatinum","Amount":2}]}""",
             """{"Id":"Potion_1","DisplayType":"Show","FacilityType":"Crafting_HerbPotion","EquipmentResultId":0,"ConsumableResults":[{"Id":"Potion","Amount":5}],"ConsumableIngredients":[{"Id":"Herb","Amount":3}]}""",
             """{"Id":"Steak_1","DisplayType":"Show","FacilityType":"Crafting_FoodCooking","EquipmentResultId":0,"ConsumableResults":[{"Id":"Steak","Amount":1}],"ConsumableIngredients":[{"Id":"Herb","Amount":1}]}"""),
+        ["FacilityType"] = Sheet("FacilityType",
+            """{"FacilityType":"Crafting_Metalwork","Properties":[{"Level":1,"CriticalSuccessProb":0},{"Level":7,"CriticalSuccessProb":0.05}]}"""),
+        ["LivingAdditionalBonusRate"] = Sheet("LivingAdditionalBonusRate",
+            """{"Id":"BigSuccess_Crafring_Equipment","ProbUpperLimit":0.30000000000000004,"BonusData":[{"Amount":1,"Weight":90},{"Amount":2,"Weight":10}]}"""),
         ["EquipmentMaterialType"] = Sheet("EquipmentMaterialType",
             """{"Id":"None","DisplayName":"."}""", """{"Id":"HeavyArmor","DisplayName":"중갑"}""", """{"Id":"Cloth","DisplayName":"천옷"}""", """{"Id":"Ring","DisplayName":"반지"}"""),
         ["EquipmentTool"] = Sheet("EquipmentTool", """{"Id":"FishingRod_Tier1","DisplayName":"낚싯대"}"""),
@@ -296,7 +300,15 @@ internal static class UnpackDataTests
             "방어구는 재질(EquipmentMaterialType.DisplayName)을 담고, 장신구는 재질을 담지 않음");
         Assert(table.ByName["낚싯대"].Category == "도구" && table.ByName["생명력 포션"] is { Category: "아이템", Quantity: 5, Slot: "" } && table.ByName["스테이크"].Category == "음식",
             "도구·음식·아이템 분류와 결과물 수량");
-        Assert(requested.SequenceEqual(["CraftingRecipe", "Equipment", "EquipmentMaterialType", "EquipmentTool", "Consumable"]), "필요한 시트만 받음");
+        Assert(requested.SequenceEqual(["CraftingRecipe", "FacilityType", "LivingAdditionalBonusRate", "Equipment", "EquipmentMaterialType", "EquipmentTool", "Consumable"]), "필요한 시트만 받음");
+        Assert(table.ByName["혹한의 숏소드ZZ"] is { GreatSuccessRate: 0.12m, GreatSuccessBonus: 1.1m, ExpectedQuantity: 1.132m } && table.ByName["낚싯대"].GreatSuccessRate == 0,
+            "대성공 확률은 레시피 값 + 필요 시설 레벨 보너스, 추가 개수는 가중 평균");
+        var capped = new Dictionary<string, string>(s_Sheets) { ["LivingAdditionalBonusRate"] = s_Sheets["LivingAdditionalBonusRate"].Replace("0.30000000000000004", "0.1") };
+        Assert((await dataset.BuildAsync(Fetcher(capped), default)).ByName["혹한의 숏소드ZZ"].GreatSuccessRate == 0.1m, "대성공 확률은 상한을 넘지 않음");
+        var missingFacility = new Dictionary<string, string>(s_Sheets) { ["FacilityType"] = s_Sheets["FacilityType"].Replace("\"Level\":7", "\"Level\":6") };
+        await AssertThrowsAsync<InvalidDataException>(() => dataset.BuildAsync(Fetcher(missingFacility), default), "대성공이 있는 레시피의 시설 레벨을 찾지 못하면 검증 실패");
+        using (var oldCache = System.Text.Json.JsonDocument.Parse("""[{"id":"A","name":"혹한의 A","category":"무기","ingredients":[["백금강괴",1]]}]"""))
+            Assert(dataset.Read(oldCache.RootElement).Items[0].ExpectedQuantity == 1, "대성공 값이 없는 이전 캐시는 대성공 없음으로 읽음");
 
         var missingName = new Dictionary<string, string>(s_Sheets) { ["Consumable"] = s_Sheets["Consumable"].Replace("\"Herb\"", "\"Herb2\"") };
         await AssertThrowsAsync<InvalidDataException>(() => dataset.BuildAsync(Fetcher(missingName), default), "재료가 Consumable 시트에 없으면 검증 실패");
@@ -309,8 +321,8 @@ internal static class UnpackDataTests
 
         var restored = Restore(dataset, table);
         Assert(restored.Items.Count == table.Items.Count && restored.Items.Zip(table.Items).All(x =>
-                (x.First.Name, x.First.Category, x.First.Slot, x.First.ArmorType, x.First.Quantity, x.First.Id) ==
-                (x.Second.Name, x.Second.Category, x.Second.Slot, x.Second.ArmorType, x.Second.Quantity, x.Second.Id) && x.First.Ingredients.SequenceEqual(x.Second.Ingredients)),
+                (x.First.Name, x.First.Category, x.First.Slot, x.First.ArmorType, x.First.Quantity, x.First.Id, x.First.GreatSuccessRate, x.First.GreatSuccessBonus) ==
+                (x.Second.Name, x.Second.Category, x.Second.Slot, x.Second.ArmorType, x.Second.Quantity, x.Second.Id, x.Second.GreatSuccessRate, x.Second.GreatSuccessBonus) && x.First.Ingredients.SequenceEqual(x.Second.Ingredients)),
             "제작 캐시 저장·복원");
     }
 

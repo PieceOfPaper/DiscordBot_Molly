@@ -12,8 +12,15 @@ public sealed record CraftingIngredient(string Name, int Quantity);
 /// <param name="ArmorType">방어구 재질(중갑·경갑·천옷). 방어구가 아니면 빈 문자열입니다.</param>
 /// <param name="Quantity">한 번 제작할 때 나오는 개수.</param>
 /// <param name="Id">게임 데이터의 CraftingRecipe.Id.</param>
+/// <param name="GreatSuccessRate">제작에 필요한 최소 시설 레벨에서의 대성공 확률(0.12 = 12%). 대성공이 없으면 0입니다.</param>
+/// <param name="GreatSuccessBonus">대성공했을 때 추가로 나오는 평균 개수.</param>
 public sealed record CraftingRecipe(string Name, IReadOnlyList<CraftingIngredient> Ingredients, string Category = "",
-    string Slot = "", string ArmorType = "", int Quantity = 1, string Id = "");
+    string Slot = "", string ArmorType = "", int Quantity = 1, string Id = "",
+    decimal GreatSuccessRate = 0, decimal GreatSuccessBonus = 0)
+{
+    /// <summary>제작에 성공했을 때 대성공까지 감안해 평균적으로 나오는 개수(예: 1 + 12% × 1.1 = 1.132).</summary>
+    public decimal ExpectedQuantity => Quantity + GreatSuccessRate * GreatSuccessBonus;
+}
 
 public sealed class CraftingTable
 {
@@ -33,6 +40,8 @@ public sealed class CraftingTable
 /// - 결과물은 Equipment·EquipmentTool·Consumable 중 하나이며, 이름은 각 시트의 DisplayName, 재료 이름은 Consumable.DisplayName입니다.
 /// - 같은 결과물을 만드는 레시피가 여럿이면 시트 순서상 첫 레시피만 담습니다(이름이 시세·알림 상태의 키입니다).
 /// - 방어구 재질은 Equipment.MaterialTypeSheetData가 가리키는 EquipmentMaterialType.DisplayName(중갑·경갑·천옷)입니다.
+/// - 대성공 확률 = min(레시피 CriticalSuccessProb + 필요 시설 레벨의 FacilityType 보너스, LivingAdditionalBonusRate 상한)이고 레시피 값이 0이면 대성공이 없습니다.
+///   추가 개수는 LivingAdditionalBonusRate.BonusData의 가중 평균입니다(근거: 게임 데이터 저장소 Docs/Probability.md 4.2절).
 /// </summary>
 public sealed class UnpackCraftingDataset : IUnpackDataset<CraftingTable>
 {
@@ -44,7 +53,7 @@ public sealed class UnpackCraftingDataset : IUnpackDataset<CraftingTable>
     public string CacheName => "crafting";
 
     private sealed record RawRecipe(string Id, string FacilityType, string? Equipment, string? Tool, string? Consumable, int Quantity,
-        IReadOnlyList<(string Id, int Amount)> Ingredients);
+        IReadOnlyList<(string Id, int Amount)> Ingredients, int FacilityLevel, decimal GreatSuccessRate, string? GreatSuccessType);
 
     public async Task<CraftingTable> BuildAsync(UnpackSheetFetcher sheets, CancellationToken ct)
     {
@@ -55,6 +64,9 @@ public sealed class UnpackCraftingDataset : IUnpackDataset<CraftingTable>
                 if (ReadRecipe(row) is { } raw) raws.Add(raw);
         }
         if (raws.Count == 0) throw new InvalidDataException("CraftingRecipe 시트에 제작 화면에 보이는 레시피가 없습니다.");
+
+        var facilityBonuses = await ReadFacilityBonusesAsync(sheets, ct);
+        var greatSuccesses = await ReadGreatSuccessesAsync(sheets, ct);
 
         var equipments = new Dictionary<string, (string Name, string Type, string? Material)>(StringComparer.Ordinal);
         var wantedEquipments = raws.Select(x => x.Equipment).OfType<string>().ToHashSet(StringComparer.Ordinal);
@@ -110,7 +122,8 @@ public sealed class UnpackCraftingDataset : IUnpackDataset<CraftingTable>
                 if (ingredients.Any(x => x.Name == ingredientName)) throw new InvalidDataException($"레시피 {raw.Id}에 재료 '{ingredientName}'가 중복됩니다.");
                 ingredients.Add(new CraftingIngredient(ingredientName, amount));
             }
-            items.Add(new CraftingRecipe(name, ingredients.AsReadOnly(), category, slot, armorType, raw.Quantity, raw.Id));
+            var (greatRate, greatBonus) = GreatSuccessOf(raw, facilityBonuses, greatSuccesses);
+            items.Add(new CraftingRecipe(name, ingredients.AsReadOnly(), category, slot, armorType, raw.Quantity, raw.Id, greatRate, greatBonus));
         }
         return new CraftingTable(items);
     }
@@ -142,7 +155,56 @@ public sealed class UnpackCraftingDataset : IUnpackDataset<CraftingTable>
         if ((equipment is null ? 0 : 1) + (tool is null ? 0 : 1) + results.Length != 1) return null;
         var quantity = results.Length == 1 ? results[0].Amount : 1;
         if (quantity <= 0) throw new InvalidDataException($"레시피 {id}의 결과물 수량이 0 이하입니다.");
-        return new RawRecipe(id, UnpackSheets.Text(row, "FacilityType"), equipment, tool, results.Length == 1 ? results[0].Id : null, quantity, ingredients);
+        return new RawRecipe(id, UnpackSheets.Text(row, "FacilityType"), equipment, tool, results.Length == 1 ? results[0].Id : null, quantity, ingredients,
+            (int)(UnpackSheets.Number(row, "FacilityLevel") ?? 0), (decimal)(UnpackSheets.Number(row, "CriticalSuccessProb") ?? 0),
+            UnpackSheets.Reference(row, "CriticalSuccessType"));
+    }
+
+    // 시설 종류·레벨별 대성공 확률 보너스.
+    private static async Task<Dictionary<(string Type, int Level), decimal>> ReadFacilityBonusesAsync(UnpackSheetFetcher sheets, CancellationToken ct)
+    {
+        var result = new Dictionary<(string, int), decimal>();
+        using var document = await sheets("FacilityType", ct);
+        foreach (var row in UnpackSheets.Rows(document))
+        {
+            if (UnpackSheets.Reference(row, "FacilityType") is not { } type ||
+                !row.TryGetProperty("Properties", out var levels) || levels.ValueKind != JsonValueKind.Array) continue;
+            foreach (var level in levels.EnumerateArray())
+                result[(type, (int)(UnpackSheets.Number(level, "Level") ?? 0))] = (decimal)(UnpackSheets.Number(level, "CriticalSuccessProb") ?? 0);
+        }
+        return result;
+    }
+
+    // 대성공 종류별 확률 상한과 평균 추가 개수.
+    private static async Task<Dictionary<string, (decimal Limit, decimal Bonus)>> ReadGreatSuccessesAsync(UnpackSheetFetcher sheets, CancellationToken ct)
+    {
+        var result = new Dictionary<string, (decimal, decimal)>(StringComparer.Ordinal);
+        using var document = await sheets("LivingAdditionalBonusRate", ct);
+        foreach (var row in UnpackSheets.Rows(document))
+        {
+            if (UnpackSheets.Reference(row, "Id") is not { } id ||
+                !row.TryGetProperty("BonusData", out var list) || list.ValueKind != JsonValueKind.Array) continue;
+            var bonuses = list.EnumerateArray()
+                .Select(x => (Amount: (decimal)(UnpackSheets.Number(x, "Amount") ?? 0), Weight: (decimal)(UnpackSheets.Number(x, "Weight") ?? 0))).ToArray();
+            var weight = bonuses.Sum(x => x.Weight);
+            if (weight <= 0) continue;
+            result[id] = ((decimal)(UnpackSheets.Number(row, "ProbUpperLimit") ?? 0), bonuses.Sum(x => x.Amount * x.Weight) / weight);
+        }
+        return result;
+    }
+
+    private static (decimal Rate, decimal Bonus) GreatSuccessOf(RawRecipe raw, IReadOnlyDictionary<(string, int), decimal> facilityBonuses,
+        IReadOnlyDictionary<string, (decimal Limit, decimal Bonus)> greatSuccesses)
+    {
+        if (raw.GreatSuccessRate <= 0) return (0, 0);
+        var (limit, bonus) = Lookup(greatSuccesses, raw.GreatSuccessType ?? "(비어 있음)", "LivingAdditionalBonusRate", raw.Id);
+        // 시설 없이 만드는 레시피(FacilityType=None)는 보너스가 없습니다.
+        decimal facilityBonus = 0;
+        if (raw.FacilityType != "None" && !facilityBonuses.TryGetValue((raw.FacilityType, raw.FacilityLevel), out facilityBonus))
+            throw new InvalidDataException($"레시피 {raw.Id}의 시설 {raw.FacilityType} {raw.FacilityLevel}레벨이 FacilityType 시트에 없습니다.");
+        var rate = Math.Min(raw.GreatSuccessRate + facilityBonus, limit);
+        if (rate is <= 0 or > 1) throw new InvalidDataException($"레시피 {raw.Id}의 대성공 확률({rate})이 올바르지 않습니다.");
+        return (rate, bonus);
     }
 
     // 큰 시트(Consumable 약 13MB)는 필요한 행의 이름만 남기고 바로 버립니다.
@@ -182,6 +244,11 @@ public sealed class UnpackCraftingDataset : IUnpackDataset<CraftingTable>
             if (item.Slot.Length > 0) writer.WriteString("slot", item.Slot);
             if (item.ArmorType.Length > 0) writer.WriteString("armorType", item.ArmorType);
             if (item.Quantity != 1) writer.WriteNumber("quantity", item.Quantity);
+            if (item.GreatSuccessRate > 0)
+            {
+                writer.WriteNumber("greatSuccessRate", item.GreatSuccessRate);
+                writer.WriteNumber("greatSuccessBonus", item.GreatSuccessBonus);
+            }
             writer.WriteStartArray("ingredients");
             foreach (var ingredient in item.Ingredients)
             {
@@ -199,6 +266,8 @@ public sealed class UnpackCraftingDataset : IUnpackDataset<CraftingTable>
     public CraftingTable Read(JsonElement data)
     {
         static string Optional(JsonElement item, string name) => item.TryGetProperty(name, out var value) ? value.GetString() ?? "" : "";
+        // 대성공 값이 없는 이전 캐시는 대성공 없음(0)으로 읽습니다.
+        static decimal OptionalNumber(JsonElement item, string name) => item.TryGetProperty(name, out var value) ? value.GetDecimal() : 0;
         var items = data.EnumerateArray().Select(x => new CraftingRecipe(
             x.GetProperty("name").GetString()!,
             x.GetProperty("ingredients").EnumerateArray().Select(i => new CraftingIngredient(i[0].GetString()!, i[1].GetInt32())).ToArray(),
@@ -206,7 +275,9 @@ public sealed class UnpackCraftingDataset : IUnpackDataset<CraftingTable>
             Optional(x, "slot"),
             Optional(x, "armorType"),
             x.TryGetProperty("quantity", out var quantity) ? quantity.GetInt32() : 1,
-            x.GetProperty("id").GetString()!)).ToArray();
+            x.GetProperty("id").GetString()!,
+            OptionalNumber(x, "greatSuccessRate"),
+            OptionalNumber(x, "greatSuccessBonus"))).ToArray();
         if (items.Length == 0) throw new InvalidDataException("캐시에 제작 레시피가 없습니다.");
         return new CraftingTable(items);
     }

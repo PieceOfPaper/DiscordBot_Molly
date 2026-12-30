@@ -213,7 +213,7 @@ public static class HokhanMarketMessages
                 var text = alert.Advantage == CraftAdvantage.Craft
                     ? $"⚒️ {name}: 이제 **재료를 사서 제작**하는 쪽이 저렴해요"
                     : $"🛒 {name}: 이제 **완제품을 사는** 쪽이 저렴해요";
-                lines.Add($"{text} · 완제품 {Price(alert.ProductPrice)} / 재료 합계 {Price(alert.MaterialCost)} (완제품이 {Percent(alert.PremiumRate)})");
+                lines.Add($"{text} · 완제품 {Price(alert.ProductPrice)} / 재료 합계 {Price(alert.MaterialCost)}{HokhanCraftCost.UnitCostText(alert.MaterialCost, alert.ExpectedQuantity, alert.GreatSuccessRate)} (완제품이 {Percent(alert.PremiumRate)})");
             }
         }
 
@@ -224,6 +224,11 @@ public static class HokhanMarketMessages
             foreach (var alert in evaluation.TrendAlerts.OrderBy(x => x.Name, StringComparer.Ordinal))
                 lines.Add(MarketTrendAlertEvaluator.Line(alert, Price, itemUrl));
             lines.Add(MarketTrendAlertEvaluator.SectionNote);
+        }
+        if (HokhanCraftCost.Note(evaluation.CraftAlerts.Select(x => x.GreatSuccessRate)) is { } craftNote)
+        {
+            lines.Add("");
+            lines.Add(craftNote);
         }
 
         var title = $"{titlePrefix}💹 혹한 시세 알림 · {Kst(collectedAtUtc)} 기준";

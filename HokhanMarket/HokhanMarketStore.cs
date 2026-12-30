@@ -90,6 +90,8 @@ public sealed class HokhanMarketStore
             // 등락률 열은 나중에 추가되어 이전 DB에는 없습니다. 값이 없으면(NULL) 기본값을 씁니다.
             await MollySqliteSchema.AddColumnIfMissingAsync(connection, transaction, "haeyeon_monitor_channels", "product_change_percent", "INTEGER", ct).ConfigureAwait(false);
             await MollySqliteSchema.AddColumnIfMissingAsync(connection, transaction, "haeyeon_monitor_channels", "material_change_percent", "INTEGER", ct).ConfigureAwait(false);
+            // 유불리 판정에 쓴 평균 제작 개수(대성공 반영). 이전 DB의 행(NULL)은 대성공을 반영하지 않은 1개로 읽습니다.
+            await MollySqliteSchema.AddColumnIfMissingAsync(connection, transaction, "haeyeon_craft_state", "expected_quantity", "TEXT", ct).ConfigureAwait(false);
             // 이전에는 과거시세를 모든 길드가 함께 썼습니다(haeyeon_price_state). 길드별 표를 처음 만들 때 등록된 길드마다 복사해 이어갑니다.
             if (!hasGuildPriceState && await MollySqliteSchema.TableExistsAsync(connection, transaction, "haeyeon_price_state", ct).ConfigureAwait(false))
                 await ExecuteAsync(connection, transaction, """
@@ -267,13 +269,14 @@ public sealed class HokhanMarketStore
         {
             await using var connection = await OpenAsync(ct).ConfigureAwait(false);
             await using var command = connection.CreateCommand();
-            command.CommandText = "SELECT product_name, advantage, product_price, material_cost, updated_at_utc FROM haeyeon_craft_state;";
+            command.CommandText = "SELECT product_name, advantage, product_price, material_cost, updated_at_utc, expected_quantity FROM haeyeon_craft_state;";
             await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
             var result = new Dictionary<string, CraftState>(StringComparer.Ordinal);
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
                 if (!Enum.TryParse<CraftAdvantage>(reader.GetString(1), out var advantage)) continue;
-                result[reader.GetString(0)] = new CraftState(reader.GetString(0), advantage, reader.GetInt64(2), reader.GetInt64(3), Parse(reader.GetString(4)));
+                result[reader.GetString(0)] = new CraftState(reader.GetString(0), advantage, reader.GetInt64(2), reader.GetInt64(3), Parse(reader.GetString(4)),
+                    reader.IsDBNull(5) ? 1 : decimal.Parse(reader.GetString(5), CultureInfo.InvariantCulture));
             }
             return result;
         }
@@ -345,11 +348,12 @@ public sealed class HokhanMarketStore
             foreach (var state in craftStates)
             {
                 await ExecuteAsync(connection, transaction, """
-                    INSERT OR REPLACE INTO haeyeon_craft_state (product_name, advantage, product_price, material_cost, updated_at_utc)
-                    VALUES ($name, $advantage, $productPrice, $materialCost, $updatedAt);
+                    INSERT OR REPLACE INTO haeyeon_craft_state (product_name, advantage, product_price, material_cost, updated_at_utc, expected_quantity)
+                    VALUES ($name, $advantage, $productPrice, $materialCost, $updatedAt, $expectedQuantity);
                     """, ct,
                     ("$name", state.ProductName), ("$advantage", state.Advantage.ToString()), ("$productPrice", state.ProductPrice),
-                    ("$materialCost", state.MaterialCost), ("$updatedAt", Format(state.UpdatedAtUtc))).ConfigureAwait(false);
+                    ("$materialCost", state.MaterialCost), ("$updatedAt", Format(state.UpdatedAtUtc)),
+                    ("$expectedQuantity", state.ExpectedQuantity.ToString(CultureInfo.InvariantCulture))).ConfigureAwait(false);
             }
             await MarketTrendAlertTable.ReplaceAsync(connection, transaction, TrendMonitorId, trendStates, ct).ConfigureAwait(false);
             await transaction.CommitAsync(ct).ConfigureAwait(false);

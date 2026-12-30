@@ -52,7 +52,7 @@ public static class HokhanMarketReport
         Func<long, string?>? itemUrl = null) => view switch
     {
         HokhanPriceView.Materials => MaterialReport(recipes, prices, itemUrl),
-        HokhanPriceView.ProductTotals => recipes.Select(x => TotalLine(x, prices, itemUrl)).ToArray(),
+        HokhanPriceView.ProductTotals => TotalReport(recipes, prices, itemUrl),
         _ => MarketTrendEvaluator.AppendLegend(
             ProductsOf(view, recipes).Select(x => $"{Link(x.Name, prices, itemUrl)} · {PriceText(prices, x.Name)}").ToArray(),
             Shown(ProductsOf(view, recipes).Select(x => x.Name), prices)),
@@ -139,6 +139,12 @@ public static class HokhanMarketReport
         return missing.Count == 0 ? total : null;
     }
 
+    private static IReadOnlyList<string> TotalReport(IReadOnlyList<CraftingRecipe> recipes, IReadOnlyDictionary<string, MarketPrice> prices, Func<long, string?>? itemUrl)
+    {
+        var lines = recipes.Select(x => TotalLine(x, prices, itemUrl)).ToArray();
+        return HokhanCraftCost.Note(recipes.Select(x => x.GreatSuccessRate)) is { } note ? [.. lines, "", note] : lines;
+    }
+
     private static string TotalLine(CraftingRecipe recipe, IReadOnlyDictionary<string, MarketPrice> prices, Func<long, string?>? itemUrl)
     {
         var name = Link(recipe.Name, prices, itemUrl);
@@ -146,13 +152,15 @@ public static class HokhanMarketReport
         var hasProduct = prices.TryGetValue(recipe.Name, out var product) && !product.IsSoldOut && product.MinPrice > 0;
         var productText = hasProduct ? HokhanMarketMessages.Price(product!.MinPrice) : PriceText(prices, recipe.Name);
         if (cost is null && hasProduct && HokhanMaterialEstimator.SplitMissing(recipe, prices) is { } split)
-            return BreakEvenLine(name, product!, split.Missing, split.OtherCost);
+            return BreakEvenLine(name, product!, split.Missing, split.OtherCost, recipe.ExpectedQuantity);
         if (cost is null)
             return $"❔ **{name}** 완제품 {productText} / 재료 합계 계산 불가({string.Join(", ", unavailable)} 시세 없음)";
+        var unitCostText = HokhanCraftCost.UnitCostText(cost.Value, recipe.ExpectedQuantity, recipe.GreatSuccessRate);
         if (!hasProduct)
-            return $"❔ **{name}** 완제품 {productText} / 재료 합계 {HokhanMarketMessages.Price(cost.Value)}";
+            return $"❔ **{name}** 완제품 {productText} / 재료 합계 {HokhanMarketMessages.Price(cost.Value)}{unitCostText}";
 
-        var rate = (decimal)(product!.MinPrice - cost.Value) / cost.Value;
+        var unitCost = HokhanCraftCost.UnitCost(cost.Value, recipe.ExpectedQuantity);
+        var rate = (product!.MinPrice - unitCost) / unitCost;
         var comparison = rate switch
         {
             > 0 => $"완제품이 {Math.Abs(rate) * 100:0.0}% 높음 → 재료 구매 후 제작이 저렴",
@@ -161,7 +169,7 @@ public static class HokhanMarketReport
         };
         var icon = rate > 0 ? "⚒️" : rate < 0 ? "🛒" : "⚖️";
         var fewListings = FewListings(product);
-        return $"{icon} **{name}** 완제품 {HokhanMarketMessages.Price(product.MinPrice)}{fewListings} / 재료 합계 {HokhanMarketMessages.Price(cost.Value)} · {comparison}";
+        return $"{icon} **{name}** 완제품 {HokhanMarketMessages.Price(product.MinPrice)}{fewListings} / 재료 합계 {HokhanMarketMessages.Price(cost.Value)}{unitCostText} · {comparison}";
     }
 
     private static string FewListings(MarketPrice product) =>
@@ -169,10 +177,11 @@ public static class HokhanMarketReport
 
     // 재료 하나만 시세가 없으면 합계 대신, 그 재료를 얼마 이하로 구해야 제작이 저렴한지 보여줍니다.
     // 추정치로 합계를 만들면 완제품 시세를 다시 완제품과 비교하게 되어 유불리를 알 수 없기 때문입니다.
-    private static string BreakEvenLine(string name, MarketPrice product, CraftingIngredient missing, long otherCost)
+    private static string BreakEvenLine(string name, MarketPrice product, CraftingIngredient missing, long otherCost, decimal expectedQuantity)
     {
         var head = $"**{name}** 완제품 {HokhanMarketMessages.Price(product.MinPrice)}{FewListings(product)} / {missing.Name}(시세 없음) 외 재료 {HokhanMarketMessages.Price(otherCost)}";
-        var limit = (product.MinPrice - otherCost) / missing.Quantity;
+        // 한 번 제작하면 평균 expectedQuantity개가 나오므로 그만큼의 완제품 값과 재료비를 비교합니다.
+        var limit = (long)decimal.Floor((product.MinPrice * expectedQuantity - otherCost) / missing.Quantity);
         return limit < 1
             ? $"🛒 {head} → 완제품 구매가 저렴"
             : $"🧮 {head} · {missing.Name} {missing.Quantity}개를 개당 {HokhanMarketMessages.Price(limit)} 이하로 구하면 제작이 저렴({HokhanMaterialEstimator.Label})";
@@ -203,8 +212,9 @@ public static class HokhanMarketReport
             .Select(x => (Recipe: x, Cost: MaterialCost(x, prices, out _)))
             .Where(x => x.Cost > 0 && prices.TryGetValue(x.Recipe.Name, out var product) && !product.IsSoldOut && product.MinPrice > 0)
             .Select(x => new CraftSwitchAlert(x.Recipe.Name,
-                prices[x.Recipe.Name].MinPrice >= x.Cost!.Value ? CraftAdvantage.Craft : CraftAdvantage.Buy,
-                prices[x.Recipe.Name].MinPrice, x.Cost.Value, prices[x.Recipe.Name].KindId)).ToArray();
+                prices[x.Recipe.Name].MinPrice >= HokhanCraftCost.UnitCost(x.Cost!.Value, x.Recipe.ExpectedQuantity) ? CraftAdvantage.Craft : CraftAdvantage.Buy,
+                prices[x.Recipe.Name].MinPrice, x.Cost.Value, prices[x.Recipe.Name].KindId,
+                x.Recipe.ExpectedQuantity, x.Recipe.GreatSuccessRate)).ToArray();
         if (priceCandidates.Length == 0 && craftCandidates.Length == 0) return null;
 
         var usePriceAlert = craftCandidates.Length == 0 || priceCandidates.Length > 0 && random.Next(2) == 0;
