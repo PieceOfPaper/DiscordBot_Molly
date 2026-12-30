@@ -17,7 +17,16 @@ public static class HokhanCraftCost
         ? $" · 대성공 반영 개당 {HokhanMarketMessages.Price((long)Math.Round(UnitCost(materialCost, expectedQuantity), MidpointRounding.AwayFromZero))}"
         : "";
 
-    /// <summary>제작비를 비교하는 메시지 맨 아래에 붙이는 설명(Discord 작은 글씨). 대성공이 있는 레시피가 없으면 null입니다.</summary>
+    /// <summary>제작비를 비교하는 메시지 맨 아래에 붙이는 설명들(대성공 보정, 시즌 3 마력석 고정가). 해당하는 것만 담습니다.</summary>
+    public static IReadOnlyList<string> Notes(IEnumerable<decimal> greatSuccessRates, bool usesFixedPrice)
+    {
+        var notes = new List<string>();
+        if (Note(greatSuccessRates) is { } note) notes.Add(note);
+        if (usesFixedPrice) notes.Add(HokhanMarketRules.FixedPriceNote);
+        return notes;
+    }
+
+    /// <summary>대성공 보정 설명(Discord 작은 글씨). 대성공이 있는 레시피가 없으면 null입니다.</summary>
     public static string? Note(IEnumerable<decimal> greatSuccessRates)
     {
         var rates = greatSuccessRates.Where(x => x > 0).Distinct().Order().ToArray();

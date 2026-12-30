@@ -1,4 +1,5 @@
 using Molly.Crafting;
+using Molly.Market;
 
 namespace Molly.HokhanMarket;
 
@@ -13,6 +14,23 @@ public static class HokhanMarketRules
 
     // 시세를 조회하지 않고 0으로 계산하는 무가치한 재료.
     public static readonly IReadOnlySet<string> WorthlessMaterials = new HashSet<string>(StringComparer.Ordinal) { "세공된 가넷ZZ" };
+
+    // TODO(다음 시즌): 혹한이 다음 시즌 장비로 바뀌면 아래 고정가(SeasonFixedPrices·FixedPrice·FixedPriceNote)와 쓰는 곳을 제거합니다.
+    // 시즌 3 마력석은 올라오자마자 예약 구매로 팔려 거래소 시세가 거의 잡히지 않습니다. 시세를 확인할 수 없을 때만 이 값(데카)으로 계산합니다.
+    public static readonly IReadOnlyDictionary<string, long> SeasonFixedPrices = new Dictionary<string, long>(StringComparer.Ordinal)
+    {
+        ["복종의 마력석"] = 300,
+        ["망집의 마력석"] = 300,
+        ["탐닉의 마력석"] = 300,
+    };
+
+    // 고정가로 계산한 메시지 맨 아래에 붙이는 설명(Discord 작은 글씨).
+    public const string FixedPriceNote = "-# 거래소 시세를 확인할 수 없는 시즌 3 마력석은 개당 300데카로 계산했어요.";
+
+    /// <summary>시세가 없거나 매진인 시즌 3 마력석의 고정가. 다른 재료이거나 거래소 가격이 있으면 null입니다.</summary>
+    public static long? FixedPrice(IReadOnlyDictionary<string, MarketPrice> prices, string name) =>
+        SeasonFixedPrices.TryGetValue(name, out var value) && !(prices.TryGetValue(name, out var price) && !price.IsSoldOut && price.MinPrice > 0)
+            ? value : null;
 
     // 과거시세 대비 이 비율 이상 변동하면 알립니다(0.10 = 10%). 서버가 /혹한시세알림에서 등락률을 정하지 않으면 이 기본값을 씁니다.
     public const decimal ProductChangeThreshold = 0.10m;

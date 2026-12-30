@@ -225,11 +225,8 @@ public static class HokhanMarketMessages
                 lines.Add(MarketTrendAlertEvaluator.Line(alert, Price, itemUrl));
             lines.Add(MarketTrendAlertEvaluator.SectionNote);
         }
-        if (HokhanCraftCost.Note(evaluation.CraftAlerts.Select(x => x.GreatSuccessRate)) is { } craftNote)
-        {
-            lines.Add("");
-            lines.Add(craftNote);
-        }
+        var notes = HokhanCraftCost.Notes(evaluation.CraftAlerts.Select(x => x.GreatSuccessRate), evaluation.CraftAlerts.Any(x => x.UsesFixedPrice));
+        if (notes.Count > 0) lines.AddRange(["", .. notes]);
 
         var title = $"{titlePrefix}💹 혹한 시세 알림 · {Kst(collectedAtUtc)} 기준";
         return BuildEmbeds(title, lines, attribution, collectedAtUtc);

@@ -20,7 +20,7 @@ public sealed record PriceChangeAlert(string Name, bool IsProduct, long Baseline
 }
 
 public sealed record CraftSwitchAlert(string ProductName, CraftAdvantage Advantage, long ProductPrice, long MaterialCost, long KindId = 0,
-    decimal ExpectedQuantity = 1, decimal GreatSuccessRate = 0)
+    decimal ExpectedQuantity = 1, decimal GreatSuccessRate = 0, bool UsesFixedPrice = false)
 {
     // 대성공을 감안한 개당 제작비.
     public decimal UnitCost => HokhanCraftCost.UnitCost(MaterialCost, ExpectedQuantity);
@@ -152,10 +152,16 @@ public static class HokhanMarketEvaluator
             if (!TryGetReliablePrice(prices, recipe.Name, out var productPrice)) continue;
             long materialCost = 0;
             var complete = true;
+            var usesFixedPrice = false;
             foreach (var ingredient in recipe.Ingredients)
             {
                 if (HokhanMarketRules.WorthlessMaterials.Contains(ingredient.Name)) continue;
-                if (!TryGetReliablePrice(prices, ingredient.Name, out var ingredientPrice)) { complete = false; break; }
+                if (!TryGetReliablePrice(prices, ingredient.Name, out var ingredientPrice))
+                {
+                    if (HokhanMarketRules.FixedPrice(prices, ingredient.Name) is not { } fixedPrice) { complete = false; break; }
+                    ingredientPrice = fixedPrice;
+                    usesFixedPrice = true;
+                }
                 materialCost += ingredientPrice * ingredient.Quantity;
             }
             // 재료 시세가 하나라도 없으면 이번 회차는 유불리를 판단하지 않고 이전 상태를 유지합니다.
@@ -173,7 +179,7 @@ public static class HokhanMarketEvaluator
             if (decided is { } advantage && advantage != previousCraft.Advantage)
             {
                 craftAlerts.Add(new CraftSwitchAlert(recipe.Name, advantage, productPrice, materialCost, prices[recipe.Name].KindId,
-                    recipe.ExpectedQuantity, recipe.GreatSuccessRate));
+                    recipe.ExpectedQuantity, recipe.GreatSuccessRate, usesFixedPrice));
                 craftStates[recipe.Name] = new CraftState(recipe.Name, advantage, productPrice, materialCost, nowUtc, recipe.ExpectedQuantity);
             }
             else
