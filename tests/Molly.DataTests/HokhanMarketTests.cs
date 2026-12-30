@@ -170,6 +170,7 @@ internal static class HokhanMarketTests
                partial[1].StartsWith("❔ **혹한의 페리도트 링ZZ** 완제품 시세 없음") &&
                HokhanMarketReport.BuildLines(HokhanPriceView.Accessories, recipes, missing)[0] == "혹한의 페리도트 링ZZ · 시세 없음",
             "시세 없음·매진 재료가 있으면 재료 합계를 계산하지 않고 이유 표시");
+        EstimateTests();
 
         var kinds = new HashSet<string>();
         for (var seed = 0; seed < 200; seed++)
@@ -196,6 +197,43 @@ internal static class HokhanMarketTests
         Assert(testEmbeds[0].Title.StartsWith("[테스트] 💹 혹한 시세 알림") && testEmbeds[0].Footer!.Value.Text.Contains("모비라이프 제공") &&
                testEmbeds[0].Description.Contains("**🔀 상승·하락 흐름**"),
             "테스트 알림은 제목에 [테스트]를 붙이고 출처 표기, 확정 흐름 예시 한 줄 포함");
+    }
+
+    private static void EstimateTests()
+    {
+        // 추정 재료 M: A (1000-400)/2=300, B (1300-400)/2=450, C (900-400)/2=250 → 최소 250, 중앙 300
+        CraftingRecipe Recipe(string name, params CraftingIngredient[] extra) => new(name, [new("강괴", 4), new("세공된 가넷ZZ", 1), .. extra], "무기");
+        var recipes = new[] { Recipe("혹한의 A", new CraftingIngredient("M 마력석", 2)), Recipe("혹한의 B", new CraftingIngredient("M 마력석", 2)), Recipe("혹한의 C", new CraftingIngredient("M 마력석", 2)) };
+        MarketPrice[] products = [P("혹한의 A", 1000), P("혹한의 B", 1300), P("혹한의 C", 900), P("강괴", 100)];
+        var prices = Prices(products);
+        Assert(HokhanMaterialEstimator.Estimate(recipes, prices).Single() is { Key: "M 마력석", Value: { Low: 250, High: 300, SampleCount: 3 } },
+            "시세 없는 재료 추정: 완제품 역산값의 최솟값~중앙값");
+        Assert(HokhanMarketReport.BuildLines(HokhanPriceView.Materials, recipes, prices).SequenceEqual([
+                "**[마력석]**", "M 마력석 · 시세 없음 · 추정치 약 250~300", "",
+                "**[기타]**", "강괴 · **100** (매물 100개)", "세공된 가넷ZZ · 0 (무가치 재료, 조회하지 않음)", "", HokhanMaterialEstimator.Note]),
+            "/혹한시세 혹한재료: 시세 없는 재료에 추정치임을 표기하고 설명을 붙임");
+        Assert(HokhanMarketReport.BuildLines(HokhanPriceView.ProductTotals, recipes, prices)[0] ==
+                "🧮 **혹한의 A** 완제품 1,000 / M 마력석(시세 없음) 외 재료 400 · M 마력석 2개를 개당 300 이하로 구하면 제작이 저렴(추정치)",
+            "/혹한시세 총혹한재료: 재료 하나만 시세가 없으면 손익분기 단가 표시");
+
+        var soldOut = Prices([.. products, P("M 마력석", 0, count: 0, soldOut: true)]);
+        Assert(HokhanMarketReport.BuildLines(HokhanPriceView.Materials, recipes, soldOut)[1] == "M 마력석 · 매진 · 추정치 약 250~300", "매진 재료도 추정치 표시");
+        var listed = Prices([.. products, P("M 마력석", 280, count: 1)]);
+        Assert(HokhanMaterialEstimator.Estimate(recipes, listed).Count == 0 &&
+               HokhanMarketReport.BuildLines(HokhanPriceView.Materials, recipes, listed).All(x => !x.Contains("추정치")), "매물이 하나라도 있으면 추정치 대신 실제 시세 표시");
+
+        // 믿을 수 없는 완제품(매물 2개)과 나머지 재료보다 싼 완제품은 표본에서 제외
+        var filtered = Prices(P("혹한의 A", 1000), P("혹한의 B", 1300, count: 2), P("혹한의 C", 300), P("강괴", 100));
+        Assert(HokhanMaterialEstimator.Estimate(recipes, filtered).Single().Value is { Low: 300, High: 300, SampleCount: 1 } &&
+               HokhanMarketReport.BuildLines(HokhanPriceView.Materials, recipes, filtered)[1] == "M 마력석 · 시세 없음 · 추정치 약 300" &&
+               HokhanMarketReport.BuildLines(HokhanPriceView.ProductTotals, recipes, filtered)[2] == "🛒 **혹한의 C** 완제품 300 / M 마력석(시세 없음) 외 재료 400 → 완제품 구매가 저렴",
+            "추정에서 매물 부족·역산값 0 이하 완제품 제외");
+        Assert(HokhanMaterialEstimator.Estimate(recipes, Prices(P("혹한의 A", 1000), P("강괴", 100, count: 2))).Count == 0 &&
+               HokhanMaterialEstimator.Estimate(recipes, Prices(P("혹한의 A", 1000))).Count == 0 &&
+               HokhanMaterialEstimator.Estimate([Recipe("혹한의 A", new CraftingIngredient("M 마력석", 2), new CraftingIngredient("N 마력석", 2))], prices).Count == 0,
+            "나머지 재료 시세가 없거나 부족하고, 시세 없는 재료가 둘 이상이면 추정하지 않음");
+        var evaluation = HokhanMarketEvaluator.Evaluate(recipes, prices, new Dictionary<string, ItemPriceState>(), new Dictionary<string, CraftState>(), s_Now);
+        Assert(evaluation.CraftStates.Count == 0 && !evaluation.PriceStates.ContainsKey("M 마력석"), "추정치는 알림 판정에 쓰지 않음");
     }
 
     private static void LinkTests()
